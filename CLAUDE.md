@@ -1,0 +1,31 @@
+# Contas
+
+App web privada para as contas de três entidades: a empresa, o dono ("Eu") e a família. Corre num contentor no Unraid do dono. É uma réplica para controlo: a contabilidade oficial e a faturação são do contabilista. Escreve tudo em português de Portugal: código, ecrãs, mensagens e commits.
+
+Usam-na duas pessoas. A mulher regista o dia a dia, por isso os formulários têm de ser curtos e sem termos contabilísticos. O dono é consultor SAP e quer ver débitos, créditos e contas.
+
+## Estrutura
+
+- `app/public/core.js`: motor. Corre igual no servidor e no browser. **Todas** as alterações a dados passam por `OPS`, e todos os lançamentos saem de `lancamentos()`.
+- `app/server.js`: servidor Node sem dependências. Login, SQLite (`linhas` guarda cada registo em JSON), ficheiros e cópias diárias.
+- `app/public/app.js` e `style.css`: ecrãs. HTML feito com h`...`, que protege o que é inserido.
+- `test/`: `node --test test/*.test.js`
+- `build-demo.sh`: cria `demo/`, a mesma app sem servidor e com dados fictícios. Para ver: `python3 -m http.server -d demo`.
+- `Dockerfile`: imagem que corre no Unraid. A pasta `/data` do contentor é a única com dados.
+
+## Regras
+
+1. Sem dependências npm e sem passo de compilação. É o que torna a app fácil de manter.
+2. Dinheiro em cêntimos inteiros. Datas em texto `AAAA-MM-DD`.
+3. Cada origem tem de ficar equilibrada por entidade (débitos = créditos). Há um teste, `equilibrado()`. Usa-o em cada funcionalidade nova.
+4. Há dados reais em uso. Uma mudança na forma dos dados precisa de subir `VERSAO`, de um passo em `migrar()` e de um teste com dados antigos. A migração nunca altera valores nem apaga registos.
+5. Tabela nova: acrescentar em `TABELAS`. Ligação nova ao plano: `FIXAS`, `chaves()` e `nomeChave()`.
+6. Funcionalidade nova traz testes. Corre todos antes de cada commit.
+7. Nunca pôr dados reais, palavras-passe ou ficheiros de `data/` no repositório.
+8. Os ecrãs têm de funcionar a 390 px de largura e em tema escuro.
+
+## Publicar
+
+Um commit em `main` publica logo uma versão: `.github/workflows/publicar.yml` corre os testes, cria a imagem, confirma que arranca e envia-a para `ghcr.io`. O dono atualiza no separador Docker do Unraid. Por isso, trabalha sempre num ramo e junta a `main` só quando o dono aprovar.
+
+A imagem é **pública**: nada de dados, nomes, moradas ou segredos no código, nem nos dados fictícios.
