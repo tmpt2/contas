@@ -1,0 +1,45 @@
+name: Testar e publicar
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 1 * *' # uma vez por mês, para trazer as correções de segurança do Node
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker run --rm --network none -v "$PWD:/w:ro" -w /w node:24-alpine sh -c 'node --test test/*.test.js'
+
+  publicar:
+    needs: testes
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: Criar a imagem
+        run: |
+          IMAGEM="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "IMAGEM=$IMAGEM" >> "$GITHUB_ENV"
+          docker build --pull --build-arg VERSAO=${{ github.run_number }} \
+            --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
+            -t "$IMAGEM:${{ github.run_number }}" -t "$IMAGEM:latest" .
+      - name: Confirmar que arranca
+        run: |
+          mkdir dados
+          docker run -d --name prova -p 8080:8080 -v "$PWD/dados:/data" "$IMAGEM:latest"
+          for i in $(seq 20); do curl -fs http://127.0.0.1:8080/saude && exit 0; sleep 1; done
+          docker logs prova; exit 1
+      - name: Publicar
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$IMAGEM:${{ github.run_number }}"
+          docker push "$IMAGEM:latest"
