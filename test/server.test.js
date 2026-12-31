@@ -13,7 +13,7 @@ test('servidor de ponta a ponta', { timeout: 60000 }, async t => {
   const i = await api('POST', 'instalar', { codigo: cod, nome: 'Ana', senha: 'palavra-longa' }, { 'x-forwarded-proto': 'https' }); ok.equal(i.c, 200); ok.match(i.s, /HttpOnly.*Secure/);
   ok.equal((await api('POST', 'instalar', { codigo: cod, nome: 'B', senha: 'palavra-longa' })).c, 403);
   ok.equal((await api('POST', 'op', { op: 'compra', args: {} }, { 'x-contas': '' })).c, 403);
-  const c = await api('POST', 'op', { op: 'compra', args: { kind: 'bem', desc: 'PC', amount: 120000, entity: 1, account: 2, date: '2026-10-05' } }); ok.equal(c.c, 200); ok.equal(c.j.mud.length, 2);
+  const conta = (await api('GET', 'dados')).j.dados.plano.find(c => c.entity === 1 && c.code === '435').id, c = await api('POST', 'op', { op: 'compra', args: { kind: 'bem', desc: 'PC', conta, amount: 120000, entity: 1, account: 2, date: '2026-10-05' } }); ok.equal(c.c, 200); ok.equal(c.j.mud.length, 2);
   ok.equal((await api('POST', 'op', { op: 'compra', args: { kind: 'bem' } })).c, 400); ok.equal((await api('POST', 'op', { op: '__proto__' })).c, 400);
   const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.alloc(50)]), f = await api('POST', 'ficheiro', png); ok.equal(f.c, 200);
   ok.equal((await api('POST', 'ficheiro', Buffer.from('<html><script>'))).c, 400);

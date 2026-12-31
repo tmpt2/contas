@@ -30,7 +30,8 @@ test('importa com saldos iguais, tipos de conta e dívida entre entidades', () =
   for (const c of db.all('accounts')) if (c.blue && c.tipo !== 'divida') ok.equal(B[2].contas[c.id] || 0, j.contas.find(x => x.blue === c.blue).saldo, c.name);
   ok.equal(B[2].din, s('Banco Azul') + s('Caixa')); ok.equal(B[2].inv, 30000); ok.equal(B[2].bens, 40000); ok.equal(B[2].pessoas, 6000); ok.deepEqual(C.dividas(db, B), [{ de: 1, a: 2, valor: 70000 }]);
   ok.equal(B[2].total, j.contas.reduce((t, c) => t + c.saldo, 0)); ok.equal(B[1].total, -70000);
-  const b = C.balancete(db, 2, '2024-01-01', '2024-12-31'); ok.equal(b.total.saldo, 0); ok.deepEqual(b.fora, []); ok.deepEqual(C.balancete(db, 1, '2024-01-01', '2024-12-31').fora, []); ok.equal(C.rever(db, 2), 0);
+  const b = C.balancete(db, 2, '2024-01-01', '2024-12-31'); ok.equal(b.total.saldo, 0); ok.deepEqual(b.fora, []); ok.deepEqual(C.balancete(db, 1, '2024-01-01', '2024-12-31').fora, []);
+  const conta = n => db.get('plano', db.all('moves').find(m => m.cat === n).conta).name; ok.equal(conta('Carro: Combustível'), 'Carro e transportes'); ok.equal(conta('Trabalho: Salário'), 'Salários'); ok.equal(db.all('categories').length, 0);
   const D = C.resultado(db, '2026-12-01', '2026-12-31', 2); ok.equal(D.exp, 5726); ok.equal(D.inc, 500);
 });
 test('repetir só traz o que é novo e respeita o que já se escolheu', () => {
@@ -39,7 +40,7 @@ test('repetir só traz o que é novo e respeita o que já se escolheu', () => {
 });
 test('uma despesa importada que passou a bem não volta a entrar, e o bem sai ao desfazer', () => {
   const db = new C.Repo(C.inicial(HOJE)), imp = () => C.executar(db, 'bluecoins', args(db, lerBluecoins(backup()))).r; imp();
-  const m = db.all('moves').find(m => m.type === 'D' && String(m.imp).startsWith('blue:')); C.executar(db, 'tornarBem', { id: m.id, life: 3 }); equilibrado(db);
+  const m = db.all('moves').find(m => m.type === 'D' && String(m.imp).startsWith('blue:')); C.executar(db, 'tornarBem', { id: m.id, conta: db.all('plano').find(c => c.entity === 2 && c.code === '33').id, life: 3 }); equilibrado(db);
   C.executar(db, 'vender', { id: db.all('assets')[0].id, date: HOJE, amount: 0 }); ok.equal(imp().n, 0);
   C.executar(db, 'desfazerBluecoins'); ok.equal(db.all('assets').length, 0); ok.equal(db.all('moves').length, 0); equilibrado(db);
 });
@@ -52,7 +53,7 @@ test('compra e venda importadas pela conta de bens: ligam ao bem, não se repete
 test('desfazer repõe tudo como estava, menos o que já se usou', () => {
   const db = novo(), vista = () => JSON.stringify(['accounts', 'categories', 'moves'].map(t => db.all(t))), antes = vista(); C.executar(db, 'bluecoins', args(db, lerBluecoins(backup())));
   const r = C.executar(db, 'desfazerBluecoins').r; ok.equal(r.ficaram, 0); ok.equal(vista(), antes); equilibrado(db); ok.deepEqual(C.balancete(db, 2, '2024-01-01', '2024-12-31').linhas, []);
-  C.executar(db, 'bluecoins', args(db, lerBluecoins(backup()))); const b = db.all('accounts').find(c => c.name === 'Banco Azul'); C.executar(db, 'movimento', { type: 'D', date: HOJE, entity: 2, account: b.id, category: 1, desc: 'x', amount: 100 }); ok.equal(C.executar(db, 'desfazerBluecoins').r.ficaram, 1); equilibrado(db);
+  C.executar(db, 'bluecoins', args(db, lerBluecoins(backup()))); const b = db.all('accounts').find(c => c.name === 'Banco Azul'); C.executar(db, 'movimento', { type: 'D', date: HOJE, entity: 2, account: b.id, conta: db.all('plano').find(c => c.entity === 2 && c.code === '688').id, desc: 'x', amount: 100 }); ok.equal(C.executar(db, 'desfazerBluecoins').r.ficaram, 1); equilibrado(db);
 });
 test('uma importação com um erro no fim não deixa nada a meio', () => {
   const db = novo(), a = args(db, lerBluecoins(backup())), antes = JSON.stringify(db.dump()); a.movs.push({ id: 5, t: 'T', d: '2024-01-01', v: 5, conta: a.contas[0].blue, para: 42 }); ok.throws(() => C.executar(db, 'bluecoins', a), /desconhecida/); ok.equal(JSON.stringify(db.dump()), antes);
@@ -60,4 +61,12 @@ test('uma importação com um erro no fim não deixa nada a meio', () => {
 test('uma dívida de outra entidade salda-se com um reembolso normal', () => {
   const db = novo(); C.executar(db, 'bluecoins', args(db, lerBluecoins(backup()))); const b = db.all('accounts').find(c => c.name === 'Banco Azul'); C.executar(db, 'movimento', { type: 'T', date: HOJE, account: 1, to: b.id, nature: 'divida', amount: 70000 });
   ok.deepEqual(C.dividas(db, C.balanco(db, HOJE)), []); equilibrado(db); ok.throws(() => C.executar(db, 'base', { t: 'accounts', row: { name: 'x', entity: 2, tipo: 'divida', alvo: 2, opening_date: HOJE } }), /si própria/);
+});
+test('uma categoria do Bluecoins segue para a conta que se escolheu da última vez', () => {
+  const db = novo(); C.executar(db, 'bluecoins', args(db, lerBluecoins(backup()))); const m = db.all('moves').find(m => m.cat === 'Transportes'), c = C.executar(db, 'conta', { entity: 2, name: 'Comboio', mae: db.all('plano').find(c => c.entity === 2 && c.code === '65').id }).r;
+  C.executar(db, 'movimento', { ...m, conta: c.id }); C.executar(db, 'bluecoins', args(db, lerBluecoins(backup([['t', '2026-12-20', 3, -11, 1, 63]])))); ok.equal(db.all('moves').filter(m => m.cat === 'Transportes' && m.conta === c.id).length, 2); equilibrado(db);
+});
+test('dados da versão 4 já importados: as contas fechadas separam-se e repetir não duplica', () => {
+  const V4 = require('./v4-dados.json'), db = new C.Repo(structuredClone(V4.dados)); db.transacao(() => C.migrar(db)); const n = db.all('moves').length; ok.equal(C.executar(db, 'bluecoins', args(db, lerBluecoins(backup()))).r.existiam, 0); const k = db.all('moves').length; ok.ok(k > n);
+  ok.equal(C.executar(db, 'bluecoins', args(db, lerBluecoins(backup()))).r.n, 0); C.executar(db, 'desfazerBluecoins'); ok.equal(db.all('moves').length, n); ok.deepEqual(JSON.parse(JSON.stringify(C.balanco(db, V4.hoje))), V4.balanco); equilibrado(db);
 });
