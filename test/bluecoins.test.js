@@ -37,6 +37,12 @@ test('repetir só traz o que é novo e respeita o que já se escolheu', () => {
   const db = novo(); C.executar(db, 'bluecoins', args(db, lerBluecoins(backup()))); const n = db.all('moves').length, c = db.all('accounts').find(x => x.name === 'Primo'); C.executar(db, 'base', { t: 'accounts', row: { ...c, name: 'O primo', tipo: 'investimento' } });
   const j = lerBluecoins(backup([['t', '2026-12-20', 3, -11, 1, 6]])), a = args(db, j); ok.ok(a.contas.every(x => x.existe)); const r = C.executar(db, 'bluecoins', a).r; ok.deepEqual(r, { n: 1, existiam: n }); ok.equal(db.get('accounts', c.id).name, 'O primo'); ok.equal(db.get('accounts', c.id).tipo, 'investimento'); equilibrado(db);
 });
+test('uma despesa importada que passou a bem não volta a entrar, e o bem sai ao desfazer', () => {
+  const db = new C.Repo(C.inicial(HOJE)), imp = () => C.executar(db, 'bluecoins', args(db, lerBluecoins(backup()))).r; imp();
+  const m = db.all('moves').find(m => m.type === 'D' && String(m.imp).startsWith('blue:')); C.executar(db, 'tornarBem', { id: m.id, life: 3 }); equilibrado(db);
+  C.executar(db, 'vender', { id: db.all('assets')[0].id, date: HOJE, amount: 0 }); ok.equal(imp().n, 0);
+  C.executar(db, 'desfazerBluecoins'); ok.equal(db.all('assets').length, 0); ok.equal(db.all('moves').length, 0); equilibrado(db);
+});
 test('desfazer repõe tudo como estava, menos o que já se usou', () => {
   const db = novo(), vista = () => JSON.stringify(['accounts', 'categories', 'moves'].map(t => db.all(t))), antes = vista(); C.executar(db, 'bluecoins', args(db, lerBluecoins(backup())));
   const r = C.executar(db, 'desfazerBluecoins').r; ok.equal(r.ficaram, 0); ok.equal(vista(), antes); equilibrado(db); ok.deepEqual(C.balancete(db, 2, '2024-01-01', '2024-12-31').linhas, []);

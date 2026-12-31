@@ -104,6 +104,7 @@ folha.addEventListener('input', ev => aoMudar?.($('form', folha), ev.target));
 folha.addEventListener('click', ev => { if (ev.target === folha) fechar(); });
 function confirmar(titulo, texto, botao, fn) { formulario(titulo, h`<p>${texto}</p>`, fn, { botao }); }
 
+const tiposBem = () => h`<datalist id="tipos">${[...new Set(['Informática', 'Veículos', 'Mobiliário', 'Eletrodomésticos', 'Ferramentas', ...db.all('assets').map(a => a.kind)])].map(x => h`<option>${x}</option>`)}</datalist>`;
 /* Comprei algo: um só formulário para despesas e bens. */
 function comprei(kind = 'despesa', pre = {}) {
   const u = guarda.get('compra') || {}, ent = S.ent !== '*' ? S.ent : u.entity && g('entities', u.entity) ? u.entity : 1, conta = g('accounts', u.account) ? u.account : conta1(ent);
@@ -120,7 +121,7 @@ function comprei(kind = 'despesa', pre = {}) {
     ${campo('Data', inp('date', hoje(), 'type="date"'), 'm')}${campo('Pagar até', inp('due', '', 'type="date"'), 'm so-due')}${campo('Garantia até', inp('warranty', '', 'type="date"'), 'm so-bem')}
     ${campo('Perde valor em quantos anos', inp('life', '3', 'inputmode="numeric"'), 'so-bem')}
     ${campo('Fornecedor', inp('party', '', 'list="forn"'), 'm')}${campo('Número de série', inp('serial'), 'm so-bem')}
-    ${fich()}<datalist id="tipos">${[...new Set(['Informática', 'Veículos', 'Mobiliário', 'Eletrodomésticos', 'Ferramentas', ...db.all('assets').map(a => a.kind)])].map(x => h`<option>${x}</option>`)}</datalist>${datForn()}`,
+    ${fich()}${tiposBem()}${datForn()}`,
     async (o, f) => {
       const a = { ...o, amount: dinh(o.amount), account: N(o.account), entity: N(o.entity), category: N(o.category), place: N(o.place), user: N(o.user), life: Math.round(+o.life || 0) };
       if (!o.desc.trim()) throw new Error('Falta dizer o que foi.');
@@ -154,7 +155,7 @@ function movimento(tipo, m) {
       if (!o.desc.trim()) throw new Error('Falta a descrição.');
       const amount = dinh(o.amount); if (R && g('entities', N(o.entity)).iva) guarda.set('ivaR', o.ivat);
       await op('movimento', { ...o, id: m?.id, type: m?.type || 'R', amount, iva: lerIva(o, amount), conta: B ? null : contaPor(N(o.entity), o.conta), account: N(o.account), entity: N(o.entity), category: N(o.category), file }); return m ? 'Alterações guardadas' : 'Rendimento registado'; },
-    { doc: 1, conta: B ? '' : camposConta(m), extra: m ? h`<button type="button" class="bt mau" data-a="apagar:moves:${m.id}">Apagar</button>` : '', muda(f) { const o = ler(f); $$('.so-due', f).forEach(x => x.hidden = !!o.account); $$('.so-paid', f).forEach(x => x.hidden = !o.account || !m); mudaIva(f, o); if (!B) mudaConta(f, o, R); $('#dica').innerHTML = frase(N(o.entity), N(o.account), Core.valor(o.amount), R ? 1 : -1); } });
+    { doc: 1, conta: B ? '' : camposConta(m), extra: m ? h`${B && h`<button type="button" class="bt" data-a="bem:${m.asset}">Ver bem</button>`}${m.type === 'D' && h`<button type="button" class="bt" data-a="tornarbem:${m.id}">Transformar em bem</button>`}<button type="button" class="bt mau" data-a="apagar:moves:${m.id}">Apagar</button>` : '', muda(f) { const o = ler(f); $$('.so-due', f).forEach(x => x.hidden = !!o.account); $$('.so-paid', f).forEach(x => x.hidden = !o.account || !m); mudaIva(f, o); if (!B) mudaConta(f, o, R); $('#dica').innerHTML = frase(N(o.entity), N(o.account), Core.valor(o.amount), R ? 1 : -1); } });
 }
 function transferencia(m, pre = {}) {
   const x = m || pre, C = db.all('accounts').filter(c => !c.off && c.tipo === 'dinheiro');
@@ -175,7 +176,7 @@ function ivaEstado(m, pre = {}) {
     async o => { await op('movimento', { id: m?.id, type: 'I', entity: ent, amount: dinh(o.amount), account: N(o.account), date: o.date, desc: o.desc, recebe: o.recebe === '1' }); return 'IVA registado'; }, { doc: 1, extra: m ? h`<button type="button" class="bt mau" data-a="apagar:moves:${m.id}">Apagar</button>` : '' });
 }
 const editaVenda = m => formulario(m.amount ? 'Editar venda' : 'Editar abate', h`${campo('Valor recebido', din('amount', m.amount, 'class="grande"'))}${campo('Onde entrou', selContas('account', m.account, 'Não houve dinheiro'))}${campo('Data', inp('date', m.date, 'type="date"'))}`,
-  async o => { await op('movimento', { id: m.id, date: o.date, desc: m.desc, amount: dinh(o.amount, 1), account: N(o.account), note: m.note }); return 'Alterações guardadas'; }, { doc: 1, extra: h`<button type="button" class="bt mau" data-a="apagar:moves:${m.id}">Anular venda</button>` });
+  async o => { await op('movimento', { id: m.id, date: o.date, desc: m.desc, amount: dinh(o.amount, 1), account: N(o.account), note: m.note }); return 'Alterações guardadas'; }, { doc: 1, extra: h`<button type="button" class="bt" data-a="bem:${m.asset}">Ver bem</button><button type="button" class="bt mau" data-a="apagar:moves:${m.id}">Anular venda</button>` });
 function pagar(p) {
   const soE = p.t === 'payroll' && p.parte === 'liquido' ? p.entity : null, pes = p.t === 'payroll' && g('people', g('payroll', p.id).person), dest = soE && pes.entity && pes.entity !== p.entity ? pes.entity : null;
   formulario(p.sinal > 0 ? 'Já recebi' : 'Já paguei', h`<p><b>${p.desc}</b><br><span class="dim">${eur(p.amount)}</span></p>${campo(p.sinal > 0 ? 'Onde entrou' : 'De que conta saiu', selContas('account', conta1(p.entity), null, soE))}${dest && campo('Em que conta entrou', selContas('to', null, null, dest))}
@@ -193,6 +194,13 @@ function verBem(id) {
     <dt>Valor de compra</dt><dd class="num">${eur(b.custo)}</dd><dt>Valor atual</dt><dd><span class="num">${eur(b.valor)}</span>${b.life ? h` <span class="dim">(perde valor em ${b.life} ${b.life === 1 ? 'ano' : 'anos'})</span>` : ''}</dd>${b.warranty && h`<dt>Garantia</dt><dd>${b.warranty < hoje() ? 'Terminou em ' : 'Até '}${dtl(b.warranty)}</dd>`}${b.serial && h`<dt>N.º de série</dt><dd>${b.serial}</dd>`}${b.note && h`<dt>Notas</dt><dd>${b.note}</dd>`}</dl>
     <div><h2>Histórico</h2><ol class="passos" style="margin-top:12px">${p.map(([d, t]) => h`<li><span class="dim peq">${dtl(d)}</span><br>${t}</li>`)}</ol></div>
     <div class="bts">${!v && h`<button class="bt p" data-a="mover:${id}">Mudar local, uso ou dono</button><button class="bt" data-a="vender:${id}">Vender ou abater</button>`}${verFicheiro(b.file || c?.file)}<button class="bt" data-a="editabem:${id}">Editar ficha</button>${c && h`<button class="bt" data-a="mov:${c.id}">Editar compra</button>`}<button class="bt mau" data-a="apagar:assets:${id}">Apagar</button></div></div>`);
+}
+function tornarBem(id) {
+  const m = g('moves', id);
+  formulario('Transformar em bem', h`<p>A despesa de <b class="num">${eur(m.amount)}</b> de ${dtl(m.date)} passa a compra de um bem. Deixa de contar como gasto em ${nm('categories', m.category)}.</p>${campo('Nome do bem', inp('name', m.desc))}
+    ${campo('Tipo de bem', inp('asset_kind', 'Informática', 'list="tipos"'), 'm')}${campo('Quem usa', sel('user', ord('people'), null, 'Ninguém'), 'm')}${campo('Onde está', sel('place', ord('places'), null, 'Sem local'))}
+    ${campo('Perde valor em quantos anos', inp('life', '3', 'inputmode="numeric"'), 'm')}${campo('Garantia até', inp('warranty', '', 'type="date"'), 'm')}${campo('Número de série', inp('serial'))}${tiposBem()}`,
+    async o => { if (!o.name.trim()) throw new Error('Falta o nome do bem.'); await op('tornarBem', { ...o, id, user: N(o.user), place: N(o.place), life: Math.round(+o.life || 0) }); return 'Despesa transformada em bem'; }, { doc: 1, botao: 'Transformar' });
 }
 function mover(id) {
   const b = Core.bem(db, g('assets', id), '9999-12-31');
@@ -487,7 +495,7 @@ function desenhar() {
 const ir = v => { S.vista = v; S.nmov = 200; S.q = ''; S.conta = null; if (folha.open) fechar(); desenhar(); scrollTo(0, 0); };
 
 const A = {
-  ir, fechar, comprei, bem: i => verBem(+i), mover: i => mover(+i), vender: i => vender(+i), editabem: i => editaBem(N(i)), base: (t, i) => base(t, N(i)),
+  ir, fechar, comprei, bem: i => verBem(+i), tornarbem: i => tornarBem(+i), mover: i => mover(+i), vender: i => vender(+i), editabem: i => editaBem(N(i)), base: (t, i) => base(t, N(i)),
   salario: i => salario(N(i)), novosal: i => salario(null, +i), recebi: () => movimento('R'), passei: () => transferencia(),
   mov: i => { const m = g('moves', +i); movimento(m.type, m); }, ent: e => { S.ent = e === '*' ? '*' : +e; desenhar(); if (S.vista === 'painel') scrollTo(0, 0); }, mes: n => { S.mes = Core.somaMes(S.mes, +n); S.q = ''; desenhar(); },
   maismov: () => { S.nmov += 200; desenhar(); },
@@ -515,7 +523,7 @@ const A = {
   bluefim: () => { S.blue = null; desenhar(); },
   blueok: async () => { const B = S.blue, velho = soma(hoje(), -540); $('#berro').textContent = ''; aviso('A importar…');
     try { const r = await op('bluecoins', { entity: B.entity, contas: B.contas.map(({ blue, nome, tipo, dest, off, ini, primeiro }) => ({ blue, nome, tipo, dest, off, ini, primeiro })), cats: B.cats.map(c => ({ ...c, off: c.ultimo < velho })), movs: B.movs }); S.blue = null; S.ent = B.entity; ir('painel'); aviso(`${r.n} movimentos importados${r.existiam ? `, ${r.existiam} já existiam` : ''}`); } catch (e) { $('#aviso').textContent = ''; $('#berro').textContent = e.message; } },
-  desfazblue: () => confirmar('Desfazer a importação?', 'Saem todos os movimentos que vieram do Bluecoins, e as contas e categorias que só eles usavam. O que registaste na app fica.', 'Desfazer', async () => { const r = await op('desfazerBluecoins'); return `${r.n} movimentos retirados` + (r.ficaram ? `. ${r.ficaram} contas ficaram, porque já as usaste` : ''); }),
+  desfazblue: () => confirmar('Desfazer a importação?', 'Saem todos os movimentos que vieram do Bluecoins, os bens criados a partir deles, e as contas e categorias que só eles usavam. O que registaste na app fica.', 'Desfazer', async () => { const r = await op('desfazerBluecoins'); return `${r.n} movimentos retirados` + (r.ficaram ? `. ${r.ficaram} contas ficaram, porque já as usaste` : ''); }),
   impfim: () => { S.imp = null; desenhar(); }, impok: async b => { try { const r = await op('importar', { account: S.imp.conta, rows: S.imp.linhas.filter(l => l.sim).map(({ date, desc, amount, imp, category, pend }) => ({ date, desc, amount, imp, category, pend })) }); S.imp = null; ir('movs'); aviso(r.n + (r.n === 1 ? ' linha importada' : ' linhas importadas')); } catch (e) { $('#ierro').textContent = e.message; } },
   impdemo: () => { const d = n => { const x = new Date(); x.setDate(x.getDate() - n); return x.toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric' }); }, i = $('#f-iconta'); i.value = 3; receber(`Conta;PT50 0000\nData mov.;Descrição;Montante;Saldo\n${d(1)};COMPRAS DO MES HIPER;-64,37;2.100,00\n${d(2)};DD MENSALIDADE ESCOLA;-240,00;2.164,37\n${d(2)};FARMACIA CENTRAL;-18,90;2.404,37\n${d(3)};REEMBOLSO SEGURO;75,00;2.423,27`, 3); },
   user: () => formulario('Criar acesso', h`${campo('Nome', inp('nome', '', 'autocomplete="off"'))}${campo('Palavra-passe (10 ou mais caracteres)', inp('senha', '', 'type="password" autocomplete="new-password"'))}<p class="dica">Todos os acessos veem e alteram as três entidades.</p>`, async o => { users = (await api('POST', 'users', o)).users; return 'Acesso criado'; }, { botao: 'Criar' }),
