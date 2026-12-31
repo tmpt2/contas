@@ -14,7 +14,7 @@ const mesNome = m => { const s = dt(m + '-15', { month: 'long', year: 'numeric' 
 const guarda = { get(k) { try { return JSON.parse(localStorage.getItem('contas.' + k)); } catch { return null; } }, set(k, v) { if (sim) return; try { localStorage.setItem('contas.' + k, JSON.stringify(v)); } catch {} } };
 
 let sim = null, db, versao, eu, users = [], copia, vApp, blobs = {};
-const S = { vista: 'painel', ent: '*', mes: hoje().slice(0, 7), q: '', tipo: '', local: '', aba: 'bens', imp: null, blue: null, modo: 'semana', sem: null, pess: null, cab: 'diario', soman: false, hab: 'cal', ano: hoje().slice(0, 4), m1: 1, m2: +hoje().slice(5, 7) };
+const S = { vista: 'painel', ent: '*', mes: hoje().slice(0, 7), q: '', tipo: '', nmov: 200, local: '', aba: 'bens', imp: null, blue: null, modo: 'semana', sem: null, pess: null, cab: 'diario', soman: false, hab: 'cal', ano: hoje().slice(0, 4), m1: 1, m2: +hoje().slice(5, 7) };
 
 /* Ligação ao servidor. Na demonstração tudo corre aqui, em memória. */
 async function api(m, u, b, tipo) {
@@ -382,11 +382,10 @@ const V = {
     const c = S.conta && g('accounts', S.conta), entDe = id => g('accounts', id)?.entity;
     const Mn = db.all('manuais').filter(m => m.linhas.some(l => l.din)).map(m => ({ ...m, type: 'L', amount: m.linhas.reduce((t, l) => t + (l.din && (!S.conta || l.din === S.conta) ? l.v : 0), 0), dins: m.linhas.map(l => l.din) }));
     const T = [...db.all('moves'), ...Mn].filter(m => { if (m.type === 'L') return (S.ent === '*' || m.entity === S.ent) && (!S.conta || m.dins.includes(S.conta)); if (m.type === 'V') return S.ent === '*' || Core.bem(db, g('assets', m.asset), m.date).dono === S.ent || entDe(m.account) === S.ent; return S.ent === '*' || m.entity === S.ent || entDe(m.account) === S.ent || entDe(m.to) === S.ent; });
-    const q = S.q.toLowerCase(), M = T.filter(m => (q ? [m.desc, m.party, nm('categories', m.category), num(m.amount)].join(' ').toLowerCase().includes(q) : m.date.startsWith(S.mes)) && (!S.tipo || (S.tipo === 'D' ? 'DBI'.includes(m.type) : S.tipo === 'R' ? 'RV'.includes(m.type) : m.type === S.tipo)) && (!c || m.type === 'L' || m.account === c.id || m.to === c.id)).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
-    const R = Core.resultado(db, S.mes + '-01', S.mes === hoje().slice(0, 7) ? hoje() : Core.fimMes(S.mes), S.ent), dias = {}; for (const m of M.slice(0, 400)) (dias[m.date] ||= []).push(m);
-    return h`<div class="filtros">${mesNav()}<input type="search" id="q" placeholder="Procurar em todos os meses" aria-label="Procurar" value="${S.q}"><select id="tipo" aria-label="Tipo">${[['', 'Todos'], ['D', 'Despesas e compras'], ['R', 'Rendimentos'], ['T', 'Transferências']].map(([v, l]) => op1(v, l, S.tipo))}</select>${c && h`<button class="bt" data-a="conta:0">${pt(c.entity)}${c.name} ×</button>`}</div>
-    ${!S.q && !c && !S.tipo ? h`<div class="resumo"><div class="dim">Entrou<b class="num">${eur(R.inc)}</b></div><div class="dim">Gastou, com salários<b class="num">${eur(R.exp)}</b></div><div class="dim">Diferença<b class="num">${sinal(R.saldo)}</b></div></div>` : ''}
-    <div class="zona">${M.length ? Object.entries(dias).map(([d, L]) => h`<h3 class="dia">${dt(d, { weekday: 'long', day: 'numeric', month: 'long', ...(S.q ? { year: 'numeric' } : {}) })}</h3><ul class="lista">${L.map(linhaMov)}</ul>`) : vazio(S.q ? 'Nada encontrado.' : 'Sem movimentos neste mês.', !S.q && 'comprei', 'Registar uma compra')}</div>`;
+    const q = S.q.toLowerCase(), M = T.filter(m => (q ? [m.desc, m.party, nm('categories', m.category), num(m.amount)].join(' ').toLowerCase().includes(q) : true) && (!S.tipo || (S.tipo === 'D' ? 'DBI'.includes(m.type) : S.tipo === 'R' ? 'RV'.includes(m.type) : m.type === S.tipo)) && (!c || m.type === 'L' || m.account === c.id || m.to === c.id)).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+    const R = !q && !c && !S.tipo ? Core.resultado(db, '', hoje(), S.ent).mes : {}, meses = {}; for (const m of M.slice(0, S.nmov)) ((meses[m.date.slice(0, 7)] ||= {})[m.date] ||= []).push(m);
+    return h`<div class="filtros"><input type="search" id="q" placeholder="Procurar" aria-label="Procurar" value="${S.q}"><select id="tipo" aria-label="Tipo">${[['', 'Todos'], ['D', 'Despesas e compras'], ['R', 'Rendimentos'], ['T', 'Transferências']].map(([v, l]) => op1(v, l, S.tipo))}</select>${c && h`<button class="bt" data-a="conta:0">${pt(c.entity)}${c.name} ×</button>`}</div>
+    <div class="zona">${M.length ? Object.entries(meses).map(([k, D]) => h`<section><div class="mes-t"><h2>${mesNome(k)}</h2>${R[k] ? h`<p class="dim">Entrou <b class="num">${eur(R[k].inc)}</b> · Gastou, com salários <b class="num">${eur(R[k].exp)}</b></p>` : ''}</div>${Object.entries(D).map(([d, L]) => h`<h3 class="dia">${dt(d, { weekday: 'long', day: 'numeric', month: 'long' })}</h3><ul class="lista">${L.map(linhaMov)}</ul>`)}</section>`) : vazio(q || c || S.tipo ? 'Nada encontrado.' : 'Sem movimentos.', !q && !c && !S.tipo && 'comprei', 'Registar uma compra')}${M.length > S.nmov ? h`<div class="mais-m"><p class="dim">A mostrar ${S.nmov} de ${M.length} movimentos.</p><button class="bt" id="maismov" data-a="maismov">Mostrar mais</button></div>` : ''}</div>`;
   },
   pag() {
     const H = hoje(), P = Core.pendentes(db).filter(p => S.ent === '*' || p.entity === S.ent), A = P.filter(p => p.sinal < 0), s = L => L.reduce((a, p) => a + p.amount, 0);
@@ -497,13 +496,14 @@ function desenhar() {
     <main>${DEMO ? h`<p class="demo">Demonstração com dados fictícios. Nada do que escreves aqui é gravado.</p>` : ''}<div class="topo"><h1>${MENU.find(m => m[0] === S.vista)[1]}</h1>${['imp', 'def', 'horas'].includes(S.vista) ? '' : h`<div class="seg" role="group" aria-label="Entidade">${semTudo ? '' : h`<button data-a="ent:*" aria-pressed="${S.ent === '*'}">Tudo</button>`}${E().map(e => h`<button data-a="ent:${e.id}" aria-pressed="${(semTudo ? entC() : S.ent) === e.id}">${pt(e.id)}${e.name}</button>`)}</div>`}</div>${V[S.vista]()}</main></div>`; if ($('#h-tot')) totais();
   if (foco && $('#' + CSS.escape(foco))) { const f = $('#' + CSS.escape(foco)); f.focus({ preventScroll: true }); if (pos !== null) f.setSelectionRange(pos, pos); } scrollTo(0, y);
 }
-const ir = v => { S.vista = v; S.q = ''; S.conta = null; if (folha.open) fechar(); desenhar(); scrollTo(0, 0); };
+const ir = v => { S.vista = v; S.nmov = 200; S.q = ''; S.conta = null; if (folha.open) fechar(); desenhar(); scrollTo(0, 0); };
 
 const A = {
   ir, fechar, comprei, bem: i => verBem(+i), mover: i => mover(+i), vender: i => vender(+i), editabem: i => editaBem(N(i)), stock: i => moverStock(+i), base: (t, i) => base(t, N(i)),
   salario: i => salario(N(i)), novosal: i => salario(null, +i), recebi: () => movimento('R'), passei: () => transferencia(),
   mov: i => { const m = g('moves', +i); movimento(m.type, m); }, ent: e => { S.ent = e === '*' ? '*' : +e; desenhar(); if (S.vista === 'painel') scrollTo(0, 0); }, aba: k => { S.aba = k; desenhar(); }, mes: n => { S.mes = Core.somaMes(S.mes, +n); S.q = ''; desenhar(); },
-  conta: i => { S.vista = 'movs'; S.conta = +i || null; S.q = ''; desenhar(); scrollTo(0, 0); },
+  maismov: () => { S.nmov += 200; desenhar(); },
+  conta: i => { S.vista = 'movs'; S.nmov = 200; S.conta = +i || null; S.q = ''; desenhar(); scrollTo(0, 0); },
   novo: () => abrir('Registar', h`<div class="escolhas">${[['comprei', 'Comprei algo', 'Despesa, bem ou consumível'], ['recebi', 'Recebi dinheiro', 'Cliente, renda, juros'], ['passei', 'Passei dinheiro', 'Entre contas, reembolsos, conta da casa'], ['verhoras', 'Registar horas', 'Calendário por semana ou mês'], ['ferias', 'Marcar férias', 'Aparecem no calendário'], ['salario', 'Lançar salário', 'Valores do recibo do contabilista']].map(([a, t, s]) => h`<button data-a="${a}">${t}<small>${s}</small></button>`)}</div>`),
   modo: k => { if (k === 'mes') S.mes = (S.sem || hoje()).slice(0, 7); else S.sem = segunda(S.mes === hoje().slice(0, 7) ? hoje() : S.mes + '-01'); S.modo = k; desenhar(); }, versem: a => { S.sem = a; S.modo = 'semana'; desenhar(); },
   per: n => { if (S.modo === 'semana') S.sem = +n ? soma(S.sem, n * 7) : segunda(hoje()); else S.mes = +n ? Core.somaMes(S.mes, +n) : hoje().slice(0, 7); desenhar(); },
@@ -546,7 +546,7 @@ const A = {
 };
 document.addEventListener('click', async ev => { const b = ev.target.closest('[data-a]'); if (!b || b.disabled) return; const [a, ...x] = b.dataset.a.split(':'); if (!Object.hasOwn(A, a)) return; if (a === 'tiralinha') { b.closest('.ml').remove(); return aoMudar($('form', folha)); } b.disabled = true; try { await A[a](...x); } catch (e) { const p = $('.erro', folha); folha.open && p ? p.textContent = e.message : aviso(e.message); } finally { b.disabled = false; } });
 document.addEventListener('keydown', ev => { const t = ev.target; if (!t.dataset?.h || !['Enter', 'ArrowDown', 'ArrowUp'].includes(ev.key)) return; ev.preventDefault(); const n = $(`#${t.dataset.k}-${soma(t.dataset.h, (ev.key === 'ArrowUp' ? -1 : 1) * (S.modo === 'mes' && ev.key !== 'Enter' ? 7 : 1))}`); if (n) { n.focus(); n.select(); } else t.blur(); });
-let tq; document.addEventListener('input', ev => { if (ev.target.id === 'q') { S.q = ev.target.value; clearTimeout(tq); tq = setTimeout(desenhar, 180); } });
+let tq; document.addEventListener('input', ev => { if (ev.target.id === 'q') { S.q = ev.target.value; S.nmov = 200; clearTimeout(tq); tq = setTimeout(desenhar, 180); } });
 const receber = (t, conta) => propoe(Core.lerCsv(t), conta);
 function propoe(l, conta) { if (!l?.length) { $('#ierro').textContent = 'Não encontrei as colunas de data, descrição e valor neste ficheiro.'; return; } S.imp = { conta, linhas: Core.propor(db, conta, l) }; desenhar(); }
 document.addEventListener('change', async ev => {
