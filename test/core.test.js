@@ -159,6 +159,23 @@ test('uma despesa pode passar a bem sem perder nada do movimento', () => {
   const p = ex('compra', { ...desp, desc: 'Mesa', account: null, due: '2027-01-10' }), foto = JSON.stringify(db.dump()); ok.throws(() => ex('tornarBem', { id: p.id, life: 101 }), /vida útil/); ok.equal(JSON.stringify(db.dump()), foto);
   ex('tornarBem', { id: p.id, life: 5 }); ok.equal(C.pendentes(db).find(x => x.id === p.id).due, '2027-01-10'); ok.equal(C.bem(db, db.all('assets')[1], H).name, 'Mesa'); ok.ok(C.bem(db, db.all('assets')[1], H).amort > 0); equilibrado(db);
 });
+test('transferências com a conta de bens passam a compra e venda de um bem', () => {
+  const { db, ex } = novo(), H = '2026-12-30', cb = ex('base', { t: 'accounts', row: { name: 'Ativos', entity: 2, tipo: 'bens', opening: 0, opening_date: '2026-01-01' } }).id;
+  const tr = o => ex('movimento', { type: 'T', account: 2, to: cb, amount: 10000, ...o }), tot = () => { const b = C.balanco(db, H)[2]; return [b.din, b.bens, b.total]; }, res = () => { const r = C.resultado(db, '2026-01-01', H, 2); return r.inc - r.exp; };
+  const c = tr({ date: '2026-03-01', desc: 'Tapete' }), v = tr({ account: cb, to: 2, date: '2026-10-21', desc: 'Venda tapete', amount: 4000 }), normal = tr({ to: 1, date: '2026-03-02', nature: 'divida' }), dada = tr({ account: 1, date: '2026-03-03', nature: 'apoio' });
+  db.put('moves', { id: c.id, imp: 'blue:1' }); const antes = tot(), r0 = res(), div = C.dividas(db, C.balanco(db, H));
+  ok.throws(() => ex('tornarBem', { id: v.id }), /Só uma/); ok.throws(() => ex('tornarBem', { id: normal.id }), /Só uma/); ok.throws(() => ex('tornarBem', { id: dada.id }), /Só uma/); ok.throws(() => ex('tornarVenda', { id: c.id, asset: 1 }), /Só uma/);
+  ex('tornarBem', { id: c.id, asset_kind: 'Outros', life: 0 }); const a = db.all('assets')[0], m = db.get('moves', c.id);
+  ok.deepEqual([a.name, a.owner, a.date, m.type, m.entity, m.account, m.paid, m.to, m.imp], ['Tapete', 2, '2026-03-01', 'B', 2, 2, '2026-03-01', null, 'blue:1']); ok.equal(C.bem(db, a, '2026-10-01').valor, 10000);
+  ok.deepEqual(tot(), antes); ok.equal(res(), r0); ok.deepEqual(C.dividas(db, C.balanco(db, H)), div); equilibrado(db);
+  const outro = ex('bem', { name: 'Mesa', owner: 1, date: '2026-01-01', cost: 100 }), novoB = ex('bem', { name: 'Novo', owner: 2, date: '2026-12-01', cost: 0 });
+  ok.throws(() => ex('tornarVenda', { id: v.id, asset: outro.id }), /outra entidade/); ok.throws(() => ex('tornarVenda', { id: v.id, asset: novoB.id }), /anterior/);
+  /* a perda de 60 € aparece, e os bens deixam de ter o resto do tapete */
+  ex('tornarVenda', { id: v.id, asset: a.id }); ok.equal(res(), r0 - 6000); ok.deepEqual(tot(), [antes[0], antes[1] - 6000, antes[2] - 6000]); ok.equal(C.bem(db, a, H).valor, 0); equilibrado(db);
+  ok.deepEqual(C.balancete(db, 2, '2026-01-01', H).fora.map(x => x.key), ['din:' + cb]); /* só a conta deste teste, que não foi ligada ao plano */
+  /* paga por outra entidade: a dívida que já existia mantém-se */
+  const p = tr({ account: 1, date: '2026-04-01', nature: 'divida', desc: 'Sofá' }), d2 = C.dividas(db, C.balanco(db, H)); ex('tornarBem', { id: p.id }); ok.deepEqual(C.dividas(db, C.balanco(db, H)), d2); equilibrado(db);
+});
 test('uma operação que falha não deixa nada a meio', () => {
   const { db, ex } = novo(), antes = JSON.stringify(db.dump());
   ok.throws(() => ex('base', { t: 'categories', row: { name: 'X', type: 'D' }, ligar: { 1: 99999 } }));
