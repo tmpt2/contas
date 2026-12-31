@@ -49,6 +49,7 @@ main{padding:0 0 60px}
 button.linha:hover{background:var(--raise)}.linha b{display:block;font-weight:650;overflow-wrap:anywhere}.linha small{display:block;font-size:14px;color:var(--dim);overflow-wrap:anywhere}.linha .v{font-weight:750;text-align:right}.linha .v small{font-weight:500}
 .linha:has(>.acao){grid-template-columns:auto minmax(0,1fr) auto auto}
 .dia{font-size:14px;font-weight:700;color:var(--dim);padding:20px 6px 6px}
+.mes-t{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 20px;padding:24px 6px 0}.mais-m{display:grid;justify-items:center;gap:10px;padding-top:24px}
 .zona{padding:0 clamp(16px,3vw,36px) 28px}.filtros{display:flex;flex-wrap:wrap;gap:10px;padding:0 clamp(16px,3vw,36px) 16px;align-items:center}
 .filtros input[type=search]{flex:1 1 200px;width:auto}.filtros select{width:auto;max-width:100%}
 .resumo{display:flex;flex-wrap:wrap;gap:8px 28px;padding:0 clamp(16px,3vw,36px) 10px}.resumo b{font-size:20px;font-weight:800;display:block}
