@@ -4,12 +4,13 @@
 (function (root) {
   'use strict';
   /* 'items' e 'stock' eram os consumíveis, que a app deixou de ter. Ficam só para guardar os registos antigos. */
-  const TABELAS = ['entities', 'accounts', 'categories', 'people', 'places', 'assets', 'moves', 'payroll', 'hours', 'items', 'stock', 'plano', 'mapa', 'ferias', 'feriados', 'manuais'];
+  const TABELAS = ['entities', 'accounts', 'categories', 'people', 'places', 'assets', 'moves', 'payroll', 'hours', 'items', 'stock', 'plano', 'mapa', 'ferias', 'feriados', 'manuais', 'tipos'];
   const NATUREZAS = {
     divida: 'Empréstimo ou reembolso', apoio: 'Contribuição (não é para devolver)', dividendo: 'Dividendos',
   };
   /* O que uma conta representa. Só 'dinheiro' é dinheiro. 'divida' é o que outra entidade (alvo) deve à dona da conta. */
   const TIPOS_CONTA = { dinheiro: 'Dinheiro ou banco', investimento: 'Investimento ou poupança', bens: 'Bens (valor total)', pessoa: 'A receber de uma pessoa', divida: 'Dívida de outra entidade' };
+  const TIPOS_BEM = ['Informática', 'Veículos', 'Mobiliário', 'Eletrodomésticos', 'Ferramentas', 'Outros'];
   class Erro extends Error {}
   const falha = m => { throw new Erro(m); };
   const taxa = v => +v >= 0 && +v <= 100 ? +v : falha('Percentagem inválida.');
@@ -368,27 +369,33 @@
     for (const c of db.all('categories')) liga((c.type === 'D' ? 'exp:' : 'inc:') + c.id, CATS[c.type][c.name]?.[tipo === 'snc' ? 0 : 1]);
   }
   /* Traz dados da primeira versão para esta. Não mexe em nenhum movimento. */
-  const VERSAO = 3, precisaMigrar = db => db.all('entities').some(e => (e.v || 1) < VERSAO);
+  const VERSAO = 4, precisaMigrar = db => db.all('entities').some(e => (e.v || 1) < VERSAO);
   function migrar(db) {
     if (!precisaMigrar(db)) return false;
     /* v2: contas próprias para gerentes, em planos que já existiam */
     if (db.all('plano').length) for (const e of db.all('entities')) {
+      if (e.v >= 2) continue;
       const F = FIXAS[e.id === 1 ? 'snc' : 'pessoal'], M = new Map(db.all('mapa').filter(m => m.entity === e.id).map(m => [m.key, m])), perto = maisPerto(db, e.id);
       for (const [k, de] of [['exp:salarios_g', 'exp:salarios'], ['ordenados_g', 'ordenados']]) if (!M.has(k)) { const c = perto(String(F[k])), conta = c?.id || M.get(de)?.conta; if (conta) db.put('mapa', { entity: e.id, key: k, conta, rever: c?.code !== String(F[k]) }); }
     } else for (const e of db.all('entities')) { if (e.iva === undefined) db.put('entities', { id: e.id, iva: e.id === 1 }); semear(db, e.id, e.id === 1 ? 'snc' : 'pessoal'); }
     for (const p of db.all('people')) if (p.irs === undefined) { const ss = Math.round((p.gross || 0) * .11); db.put('people', { id: p.id, sub: 0, irs: p.net ? Math.max(0, p.gross - p.net - ss) : 0, tss: 11, tsse: 23.75, dia: 8 }); }
     /* v3: as contas passam a ter tipo */
     for (const c of db.all('accounts')) if (!c.tipo) db.put('accounts', { id: c.id, tipo: 'dinheiro' });
+    /* v4: os tipos de bem passam a ser uma lista. Os que já se usavam entram tal como estavam escritos; os bens não mudam. */
+    if (!db.all('tipos').length) for (const name of new Set([...TIPOS_BEM, ...db.all('assets').map(a => a.kind).filter(Boolean)])) db.put('tipos', { name });
     for (const e of db.all('entities')) db.put('entities', { id: e.id, v: VERSAO });
     return true;
   }
 
   const ivaDe = (db, a) => { const v = inteiro(a.iva || 0, 'IVA', 0); if (!v || !db.ver('entities', a.entity, 'Entidade').iva) return 0; return v < a.amount ? v : falha('O IVA tem de ser menor do que o valor total.'); };
   const contaDe = (db, a) => { if (!a.conta) return null; const c = db.ver('plano', a.conta, 'Conta do plano'); return c.entity === a.entity ? c.id : falha('A conta do plano é de outra entidade.'); };
+  /* O bem guarda o nome do tipo, que é também a chave da ligação ao plano (bens:Veículos). */
+  const tipoIgual = (db, n) => { const L = db.all('tipos'); return L.find(t => t.name === n) || L.find(t => semAcento(t.name) === semAcento(n)); };
+  const tipoBem = (db, n) => (tipoIgual(db, txt(n) || 'Outros') || falha('Escolhe um tipo de bem da lista. Os tipos criam-se em Definições.')).name;
   /* Bem que nasce de uma compra. O custo fica no movimento. */
   const bemComprado = (db, a, base) => {
     const life = inteiro(a.life || 0, 'Anos de vida útil', 0); if (life > 100) falha('Anos de vida útil inválidos.');
-    return db.put('assets', { ...base, kind: txt(a.asset_kind) || 'Outros', place: a.place || null, user: a.user || null, life, warranty: dataOpc(a.warranty, 'Fim da garantia'), serial: txt(a.serial), ev: [] });
+    return db.put('assets', { ...base, kind: tipoBem(db, a.asset_kind), place: a.place || null, user: a.user || null, life, warranty: dataOpc(a.warranty, 'Fim da garantia'), serial: txt(a.serial), ev: [] });
   };
   /* Transferência com a conta do valor total dos bens: 'compra' se entrou lá, 'venda' se saiu de lá.
      Uma contribuição ou dividendos entre entidades não serve, porque passaria a ser uma dívida. */
@@ -466,7 +473,7 @@
       return db.put('moves', { id: m.id, paid: null, account: null, due: m.venc || m.date, imp: null });
     },
     bem(db, a) {
-      const c = { name: obrig(a.name, 'nome do bem'), kind: txt(a.kind) || 'Outros', life: inteiro(a.life || 0, 'Anos de vida útil', 0), warranty: dataOpc(a.warranty, 'Fim da garantia'), serial: txt(a.serial), note: txt(a.note, 1000) };
+      const c = { name: obrig(a.name, 'nome do bem'), kind: tipoBem(db, a.kind), life: inteiro(a.life || 0, 'Anos de vida útil', 0), warranty: dataOpc(a.warranty, 'Fim da garantia'), serial: txt(a.serial), note: txt(a.note, 1000) };
       if (c.life > 100) falha('Anos de vida útil inválidos.');
       if (a.file !== undefined) c.file = a.file;
       if (a.id) { const v = db.ver('assets', a.id, 'Bem'); if (!movBem(db, v.id) && a.cost !== undefined) c.cost = inteiro(a.cost, 'Valor', 0); return db.put('assets', { id: v.id, ...c }); }
@@ -611,9 +618,9 @@
       return { n: novas.length, rever: rever(db, e) };
     },
     base(db, a) {
-      const g = OPS.registo(db, a), pre = { categories: g.type === 'R' ? 'inc:' : 'exp:', accounts: 'din:' }[a.t];
+      const g = OPS.registo(db, a), pre = { categories: g.type === 'R' ? 'inc:' : 'exp:', accounts: 'din:', tipos: 'bens:' }[a.t];
       /* contas do plano escolhidas no próprio formulário; { code, name } cria a conta */
-      if (pre) for (const [e, c] of Object.entries(a.ligar || {})) if (a.t === 'categories' || +e === g.entity) OPS.ligar(db, { entity: +e, key: pre + g.id, conta: c && typeof c === 'object' ? OPS.conta(db, { entity: +e, code: c.code, name: c.name }).id : c });
+      if (pre) for (const [e, c] of Object.entries(a.ligar || {})) if (a.t !== 'accounts' || +e === g.entity) OPS.ligar(db, { entity: +e, key: pre + (a.t === 'tipos' ? g.name : g.id), conta: c && typeof c === 'object' ? OPS.conta(db, { entity: +e, code: c.code, name: c.name }).id : c });
       return g;
     },
     registo(db, a) {
@@ -632,6 +639,14 @@
           if (v && v.entity !== e && db.all('payroll').some(p => p.person === id)) falha('Esta pessoa já tem salários, não pode mudar de ligação.');
           return db.put('people', { id, name, entity: e, cargo: r.cargo === 'gerente' ? 'gerente' : 'empregado', pay: r.pay === 'hora' ? 'hora' : 'fixo', rate: r.rate || 0, gross: r.gross || 0, irs: r.irs || 0, sub: r.sub || 0, tss: taxa(r.tss ?? 11), tsse: taxa(r.tsse ?? 23.75), dia: +r.dia > 0 && +r.dia <= 24 ? +r.dia : 8, ferias: +r.ferias >= 0 && +r.ferias <= 366 ? +r.ferias : 22 }); }
         case 'places': return db.put('places', { id, name });
+        case 'tipos': { const v = id && db.get('tipos', id), igual = tipoIgual(db, name);
+          if (v?.name !== name) {
+            if (igual && igual.id !== id) falha('Já existe o tipo de bem ' + igual.name + '.');
+            /* mudar o nome leva atrás os bens e as ligações ao plano */
+            if (v) { for (const a of db.all('assets')) if (a.kind === v.name) db.put('assets', { id: a.id, kind: name });
+              for (const k of ['bens:', 'amort:']) { const M = db.all('mapa'); for (const m of M) if (m.key === k + name) db.del('mapa', m.id); for (const m of M) if (m.key === k + v.name) db.put('mapa', { id: m.id, key: k + name }); } }
+          }
+          return db.put('tipos', { id, name }); }
         default: falha('Tabela inválida.');
       }
     },
@@ -643,6 +658,7 @@
       const nosBens = c => db.all('assets').some(x => x[c] === a.id || (x.ev || []).some(e => e[c] === a.id));
       if (a.t === 'people' && (usa('payroll', 'person') || usa('hours', 'person') || usa('ferias', 'person') || nosBens('user'))) emUso();
       if (a.t === 'places' && nosBens('place')) emUso();
+      if (a.t === 'tipos') { if (db.all('assets').some(x => x.kind === r.name)) emUso(); for (const m of db.all('mapa')) if (m.key === 'bens:' + r.name || m.key === 'amort:' + r.name) db.del('mapa', m.id); }
       if (a.t === 'plano' && contaUsada(db, a.id)) falha('Esta conta está ligada. Muda primeiro a ligação.');
       const chave = { accounts: ['din:'], categories: ['exp:', 'inc:'] }[a.t]; if (chave) for (const m of db.all('mapa')) if (chave.some(k => m.key === k + a.id)) db.del('mapa', m.id);
       const limpaBem = id => { for (const m of db.all('moves')) if (m.asset === id) db.del('moves', m.id); db.del('assets', id); };

@@ -176,6 +176,23 @@ test('transferências com a conta de bens passam a compra e venda de um bem', ()
   /* paga por outra entidade: a dívida que já existia mantém-se */
   const p = tr({ account: 1, date: '2026-04-01', nature: 'divida', desc: 'Sofá' }), d2 = C.dividas(db, C.balanco(db, H)); ex('tornarBem', { id: p.id }); ok.deepEqual(C.dividas(db, C.balanco(db, H)), d2); equilibrado(db);
 });
+test('tipos de bem: lista própria, cada um com a sua conta', () => {
+  const { db, ex } = novo(), H = '2026-12-30', bem = (desc, asset_kind) => db.get('assets', ex('compra', { kind: 'bem', desc, asset_kind, amount: 10000, entity: 2, account: 2, date: '2026-10-05', life: 5 }).asset);
+  const conta = id => C.documentos(db, x => x.src === 'moves:' + db.all('moves').find(m => m.asset === id).id)[0].linhas.find(l => l.v > 0).code;
+  ok.throws(() => bem('Quadro', 'Decoração'), /Escolhe um tipo/); ok.equal(bem('Rato', 'informatica').kind, 'Informática'); ok.equal(bem('Coisa').kind, 'Outros');
+  const t = ex('base', { t: 'tipos', row: { name: 'Decoração' }, ligar: { 2: { code: '3850', name: 'Decoração' } } }), q = bem('Quadro', 'Decoração'); ok.equal(conta(q.id), '3850'); ok.deepEqual(C.balancete(db, 2, '2026-01-01', H).fora, []);
+  ok.throws(() => ex('base', { t: 'tipos', row: { name: 'decoracao' } }), /Já existe/); ok.throws(() => ex('base', { t: 'tipos', row: { id: t.id, name: 'Outros' } }), /Já existe/); ok.throws(() => ex('apagar', { t: 'tipos', id: t.id }), /em uso/);
+  /* mudar o nome ou a conta leva atrás os bens já registados, sem mexer em valores */
+  const B = JSON.stringify(C.balanco(db, H)), info = db.all('plano').find(c => c.entity === 2 && c.code === '33').id;
+  ex('base', { t: 'tipos', row: { id: t.id, name: 'Arte' } }); ok.equal(db.get('assets', q.id).kind, 'Arte'); ok.equal(conta(q.id), '3850'); ok.ok(!db.all('mapa').some(m => m.key === 'bens:Decoração'));
+  ex('base', { t: 'tipos', row: { id: t.id, name: 'Arte' }, ligar: { 1: null, 2: info, 3: null } }); ok.equal(conta(q.id), '33'); ok.equal(JSON.stringify(C.balanco(db, H)), B); equilibrado(db);
+  ex('bem', { ...db.get('assets', q.id), kind: 'Outros' }); ex('apagar', { t: 'tipos', id: t.id }); ok.ok(!db.all('mapa').some(m => m.key === 'bens:Arte')); equilibrado(db);
+});
+test('dados da versão 3 ganham a lista de tipos sem mudar os bens', () => {
+  const D = C.demo('2026-12-30'); delete D.tipos; D.entities = D.entities.map(e => ({ ...e, v: 3 })); D.assets = D.assets.map((a, i) => i ? a : { ...a, kind: 'informatica velha' });
+  const db = new C.Repo(D), foto = () => JSON.stringify([C.TABELAS.filter(t => t !== 'tipos' && t !== 'entities').map(t => db.all(t)), C.balanco(db, '2026-12-30')]), antes = foto(); ok.equal(C.precisaMigrar(db), true); db.transacao(() => C.migrar(db));
+  ok.equal(foto(), antes); for (const a of db.all('assets')) ok.ok(db.all('tipos').some(t => t.name === a.kind)); ok.equal(new Set(db.all('tipos').map(t => t.name)).size, db.all('tipos').length); ok.equal(C.migrar(db), false); equilibrado(db);
+});
 test('uma operação que falha não deixa nada a meio', () => {
   const { db, ex } = novo(), antes = JSON.stringify(db.dump());
   ok.throws(() => ex('base', { t: 'categories', row: { name: 'X', type: 'D' }, ligar: { 1: 99999 } }));
