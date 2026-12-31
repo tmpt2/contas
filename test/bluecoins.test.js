@@ -1,0 +1,51 @@
+/* Backup fictício, com o mesmo esquema do Bluecoins. Nunca pôr aqui um backup verdadeiro. */
+const test = require('node:test'), ok = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { DatabaseSync } = require('node:sqlite');
+const C = require('../app/public/core.js'), { lerBluecoins } = require('../app/bluecoins.js'), HOJE = '2026-12-30';
+function backup(mais = []) {
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fy-')), 'x.fydb'), b = new DatabaseSync(f);
+  b.exec(`CREATE TABLE ACCOUNTTYPETABLE(accountTypeTableID INTEGER, accountTypeName TEXT); INSERT INTO ACCOUNTTYPETABLE VALUES(3,'Banco'),(4,'Dinheiro'),(5,'Investimentos'),(6,'A Receber'),(7,'Propriedade');
+  CREATE TABLE ACCOUNTSTABLE(accountsTableID INTEGER, accountName TEXT, accountTypeID INTEGER, accountHidden INTEGER); INSERT INTO ACCOUNTSTABLE VALUES(1637000000001,'Banco Azul',3,0),(1637000000002,'Caixa',4,0),(1637000000003,'Poupança',5,0),(1637000000004,'Casa nova',7,0),(1637000000005,'Primo',6,0),(1637000000006,'Empresa',6,0),(1637000000007,'Banco velho',3,1),(9,'Sem movimentos',3,0);
+  CREATE TABLE PARENTCATEGORYTABLE(parentCategoryTableID INTEGER, parentCategoryName TEXT); INSERT INTO PARENTCATEGORYTABLE VALUES(1,'Carro'),(2,'(Sem categoria)'),(3,'Trabalho'),(4,'Transportes');
+  CREATE TABLE CHILDCATEGORYTABLE(categoryTableID INTEGER, childCategoryName TEXT, parentCategoryID INTEGER); INSERT INTO CHILDCATEGORYTABLE VALUES(6,'Combustível',1),(5,'(Sem categoria)',2),(18,'Salário',3),(63,'Transportes',4);
+  CREATE TABLE ITEMTABLE(itemTableID INTEGER, itemName TEXT); INSERT INTO ITEMTABLE VALUES(1,'Coisa');
+  CREATE TABLE TRANSACTIONSTABLE(transactionsTableID INTEGER, itemID INTEGER, amount INTEGER, date TEXT, transactionTypeID INTEGER, categoryID INTEGER, accountID INTEGER, notes TEXT, uidPairID INTEGER, deletedTransaction INTEGER);`);
+  const i = b.prepare('INSERT INTO TRANSACTIONSTABLE VALUES(?,1,?,?,?,?,?,?,?,?)'), A = n => 1637000000000 + n; let id = 100;
+  const t = (d, tipo, v, conta, cat = 5, apagado = 6) => i.run(++id, Math.round(v * 1e6), d + ' 10:00:00', tipo, cat, A(conta), 'nota', null, apagado), tr = (d, v, de, pa) => { const a = ++id, c = ++id; i.run(a, -Math.round(v * 1e6), d, 5, 3, A(de), '', c, 6); i.run(c, Math.round(v * 1e6), d, 5, 3, A(pa), '', a, 6); };
+  t('2024-01-01', 2, 1000, 1); t('2024-01-05', 4, 2000, 1, 18); t('2026-12-01', 3, -50.255, 1, 6); t('2026-12-02', 3, 5, 1, 6); t('2026-12-03', 3, -7, 2, 63); t('2026-12-04', 3, -999, 1, 6, 5); t('2999-01-01', 3, -1, 1, 6);
+  tr('2024-02-01', 100, 1, 2); tr('2024-02-02', 300, 1, 3); tr('2024-02-03', 400, 1, 4); tr('2024-02-04', 60, 1, 5); tr('2024-02-05', 700, 1, 6); tr('2024-02-06', 20, 1, 7); tr('2024-02-07', 20, 7, 1);
+  i.run(++id, 3e6, '2024-02-08', 5, 3, A(2), '', 777, 6); for (const [fn, ...a] of mais) ({ t, tr })[fn](...a);
+  b.close(); return fs.readFileSync(f);
+}
+const novo = () => new C.Repo(C.inicial(HOJE)), args = (db, j) => ({ entity: 2, contas: C.proporBlue(db, 2, j.contas, HOJE), cats: j.cats, movs: j.movs });
+const equilibrado = db => { const s = {}; for (const x of C.lancamentos(db)) { const k = x.src + '/' + x.e; s[k] = (s[k] || 0) + x.v; } for (const k in s) ok.equal(s[k], 0, k); };
+
+test('lê o backup: apagados, futuros, meias transferências e categorias', () => {
+  const j = lerBluecoins(backup()); ok.equal(j.contas.length, 7); ok.equal(j.futuros, 1); ok.equal(j.movs.filter(m => m.t === 'T').length, 7); ok.equal(j.movs.filter(m => m.t === 'D').length, 2);
+  ok.equal(j.contas[0].saldo, 100000 + 200000 - 5026 + 500 - 10000 - 30000 - 40000 - 6000 - 70000); ok.deepEqual([...new Set(j.cats.map(c => c.nome))].sort(), ['Carro: Combustível', 'Trabalho: Salário', 'Transportes']);
+  ok.throws(() => lerBluecoins(Buffer.from('olá')), /não é um backup/); ok.equal(fs.readdirSync(os.tmpdir()).filter(f => f.startsWith('bluecoins-')).length, 0);
+});
+test('importa com saldos iguais, tipos de conta e dívida entre entidades', () => {
+  const db = novo(), j = lerBluecoins(backup()), a = args(db, j); ok.deepEqual(a.contas.map(c => c.dest), ['dinheiro', 'dinheiro', 'investimento', 'bens', 'pessoa', 'divida:1', 'dinheiro']); ok.deepEqual(a.contas.map(c => c.off), [false, false, false, false, false, false, true]);
+  const r = C.executar(db, 'bluecoins', a).r; ok.equal(r.n, j.movs.length); equilibrado(db); const B = C.balanco(db, HOJE), s = n => j.contas.find(c => c.nome === n).saldo;
+  for (const c of db.all('accounts')) if (c.blue && c.tipo !== 'divida') ok.equal(B[2].contas[c.id] || 0, j.contas.find(x => x.blue === c.blue).saldo, c.name);
+  ok.equal(B[2].din, s('Banco Azul') + s('Caixa')); ok.equal(B[2].inv, 30000); ok.equal(B[2].bens, 40000); ok.equal(B[2].pessoas, 6000); ok.deepEqual(C.dividas(db, B), [{ de: 1, a: 2, valor: 70000 }]);
+  ok.equal(B[2].total, j.contas.reduce((t, c) => t + c.saldo, 0)); ok.equal(B[1].total, -70000);
+  const b = C.balancete(db, 2, '2024-01-01', '2024-12-31'); ok.equal(b.total.saldo, 0); ok.deepEqual(b.fora, []); ok.deepEqual(C.balancete(db, 1, '2024-01-01', '2024-12-31').fora, []); ok.equal(C.rever(db, 2), 0);
+  const D = C.resultado(db, '2026-12-01', '2026-12-31', 2); ok.equal(D.exp, 5726); ok.equal(D.inc, 500);
+});
+test('repetir só traz o que é novo e respeita o que já se escolheu', () => {
+  const db = novo(); C.executar(db, 'bluecoins', args(db, lerBluecoins(backup()))); const n = db.all('moves').length, c = db.all('accounts').find(x => x.name === 'Primo'); C.executar(db, 'base', { t: 'accounts', row: { ...c, name: 'O primo', tipo: 'investimento' } });
+  const j = lerBluecoins(backup([['t', '2026-12-20', 3, -11, 1, 6]])), a = args(db, j); ok.ok(a.contas.every(x => x.existe)); const r = C.executar(db, 'bluecoins', a).r; ok.deepEqual(r, { n: 1, existiam: n }); ok.equal(db.get('accounts', c.id).name, 'O primo'); ok.equal(db.get('accounts', c.id).tipo, 'investimento'); equilibrado(db);
+});
+test('desfazer repõe tudo como estava, menos o que já se usou', () => {
+  const db = novo(), vista = () => JSON.stringify(['accounts', 'categories', 'moves'].map(t => db.all(t))), antes = vista(); C.executar(db, 'bluecoins', args(db, lerBluecoins(backup())));
+  const r = C.executar(db, 'desfazerBluecoins').r; ok.equal(r.ficaram, 0); ok.equal(vista(), antes); equilibrado(db); ok.deepEqual(C.balancete(db, 2, '2024-01-01', '2024-12-31').linhas, []);
+  C.executar(db, 'bluecoins', args(db, lerBluecoins(backup()))); const b = db.all('accounts').find(c => c.name === 'Banco Azul'); C.executar(db, 'movimento', { type: 'D', date: HOJE, entity: 2, account: b.id, category: 1, desc: 'x', amount: 100 }); ok.equal(C.executar(db, 'desfazerBluecoins').r.ficaram, 1); equilibrado(db);
+});
+test('uma importação com um erro no fim não deixa nada a meio', () => {
+  const db = novo(), a = args(db, lerBluecoins(backup())), antes = JSON.stringify(db.dump()); a.movs.push({ id: 5, t: 'T', d: '2024-01-01', v: 5, conta: a.contas[0].blue, para: 42 }); ok.throws(() => C.executar(db, 'bluecoins', a), /desconhecida/); ok.equal(JSON.stringify(db.dump()), antes);
+});
+test('uma dívida de outra entidade salda-se com um reembolso normal', () => {
+  const db = novo(); C.executar(db, 'bluecoins', args(db, lerBluecoins(backup()))); const b = db.all('accounts').find(c => c.name === 'Banco Azul'); C.executar(db, 'movimento', { type: 'T', date: HOJE, account: 1, to: b.id, nature: 'divida', amount: 70000 });
+  ok.deepEqual(C.dividas(db, C.balanco(db, HOJE)), []); equilibrado(db); ok.throws(() => C.executar(db, 'base', { t: 'accounts', row: { name: 'x', entity: 2, tipo: 'divida', alvo: 2, opening_date: HOJE } }), /si própria/);
+});

@@ -49,6 +49,16 @@ Aponta o teu proxy (Nginx Proxy Manager, SWAG ou Cloudflare Tunnel) para `http:/
 
 Para repor: para o contentor, apaga `contas.db-wal` e `contas.db-shm`, substitui `contas.db` pela cópia do dia e volta a arrancar.
 
+## Vir do Bluecoins
+
+1. No Bluecoins, faz uma cópia de segurança e guarda o ficheiro `.fydb`.
+2. Na app, abre Importar e escolhe-o em "Vir do Bluecoins".
+3. Diz o que é cada conta: dinheiro, investimento, bens, a receber de uma pessoa, ou dívida de outra entidade. As contas fechadas guardam o histórico, mas não aparecem nas listas.
+
+Antes de gravar, a app guarda uma cópia em `data/backups/antes-do-bluecoins-....db`. Podes repetir com um backup mais recente: só entram os movimentos novos. O que mudares no Bluecoins em movimentos já importados não passa para cá. "Desfazer a importação" tira tudo o que veio de lá.
+
+Não entram: a hora, as etiquetas e as fotografias (o backup só tem o nome delas).
+
 ## Plano de contas
 
 Em Contabilidade, escolhe a entidade.

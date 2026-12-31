@@ -7,6 +7,8 @@
   const NATUREZAS = {
     divida: 'Empréstimo ou reembolso', apoio: 'Contribuição (não é para devolver)', dividendo: 'Dividendos',
   };
+  /* O que uma conta representa. Só 'dinheiro' é dinheiro. 'divida' é o que outra entidade (alvo) deve à dona da conta. */
+  const TIPOS_CONTA = { dinheiro: 'Dinheiro ou banco', investimento: 'Investimento ou poupança', bens: 'Bens (valor total)', pessoa: 'A receber de uma pessoa', divida: 'Dívida de outra entidade' };
   class Erro extends Error {}
   const falha = m => { throw new Erro(m); };
   const taxa = v => +v >= 0 && +v <= 100 ? +v : falha('Percentagem inválida.');
@@ -52,16 +54,16 @@
   /* Repositório em memória. O servidor acrescenta a gravação em disco através de aoMudar. */
   class Repo {
     constructor(dados = {}) {
-      this.t = {}; this.mud = [];
-      for (const k of TABELAS) this.t[k] = new Map((dados[k] || []).map(r => [r.id, r]));
+      this.t = {}; this.mud = []; this.max = {};
+      for (const k of TABELAS) { this.t[k] = new Map((dados[k] || []).map(r => [r.id, r])); this.max[k] = (dados[k] || []).reduce((m, r) => Math.max(m, r.id), 0); }
     }
     all(t) { return [...this.t[t].values()]; }
     get(t, id) { return this.t[t].get(id); }
     ver(t, id, nome) { return this.t[t].get(id) || falha(nome + ' não encontrado(a).'); }
     put(t, r) {
       const antes = r.id ? this.t[t].get(r.id) : undefined;
-      const novo = { ...antes, ...r, id: r.id || Math.max(0, ...this.t[t].keys()) + 1 };
-      this.t[t].set(novo.id, novo); this.mud.push({ t, id: novo.id, row: novo, antes }); return novo;
+      const novo = { ...antes, ...r, id: r.id || this.max[t] + 1 };
+      this.t[t].set(novo.id, novo); this.max[t] = Math.max(this.max[t], novo.id); this.mud.push({ t, id: novo.id, row: novo, antes }); return novo;
     }
     del(t, id) { const antes = this.t[t].get(id); this.t[t].delete(id); this.mud.push({ t, id, row: null, antes }); }
     /* Tudo ou nada: se algo falhar, repõe o que estava. */
@@ -106,8 +108,13 @@
   /* Todos os lançamentos até à data. v > 0 é débito, v < 0 é crédito. i = interno (elimina-se no consolidado).
      p = conta do plano escolhida à mão nesse movimento. m = ligação a usar no plano, quando não é a mesma do painel. */
   function lancamentos(db, ate = '9999-12-31') {
-    const L = [], ent = id => db.get('accounts', id)?.entity;
-    const l = (d, e, a, v, src, i, p, m) => { if (v && d <= ate) L.push({ d, e, a, v, src, i: !!i, p: p || null, m: m || null }); };
+    const L = [], ent = id => db.get('accounts', id)?.entity, DV = new Map(db.all('accounts').filter(c => c.tipo === 'divida').map(c => ['din:' + c.id, c.alvo]));
+    const l = (d, e, a, v, src, i, p, m) => {
+      if (!v || d > ate) return; const q = DV.size && DV.get(a);
+      if (!q) return L.push({ d, e, a, v, src, i: !!i, p: p || null, m: m || null });
+      /* Conta que é uma dívida: passa para a conta corrente entre as duas entidades. Do lado de quem deve, a contrapartida é o saldo inicial. */
+      const x = { d, src, i: false, p: null, m: null }; L.push({ ...x, e, a: 'ic:' + q, v }, { ...x, e: q, a: 'ic:' + e, v: -v }, { ...x, e: q, a: 'capital', v });
+    };
     /* A entidade e paga v com a conta c. Se a conta for de outra entidade, nasce uma dívida entre as duas. */
     const paga = (d, e, c, v, src) => {
       const p = ent(c);
@@ -186,11 +193,11 @@
   /* Fotografia numa data, por entidade. */
   function balanco(db, ate, L = lancamentos(db, ate)) {
     const R = {};
-    for (const e of db.all('entities')) R[e.id] = { din: 0, contas: {}, receber: 0, pagar: 0, estado: 0, ordenados: 0, bens: 0, outros: 0, ic: {}, dividas: 0, total: 0 };
+    for (const e of db.all('entities')) R[e.id] = { din: 0, contas: {}, receber: 0, pagar: 0, estado: 0, ordenados: 0, bens: 0, inv: 0, pessoas: 0, outros: 0, ic: {}, dividas: 0, total: 0 };
     for (const x of L) {
       if (x.d > ate) continue;
       const r = R[x.e], [k, id] = x.a.split(':');
-      if (k === 'din') { r.din += x.v; soma(r.contas, id, x.v); }
+      if (k === 'din') { r[{ investimento: 'inv', bens: 'bens', pessoa: 'pessoas' }[db.get('accounts', +id)?.tipo] || 'din'] += x.v; soma(r.contas, id, x.v); }
       else if (k === 'ic') { soma(r.ic, id, x.v); r.dividas += x.v; }
       else if (k === 'bens' || k === 'amort') r.bens += x.v;
       else if (k in r && k !== 'total') r[k] += x.v;
@@ -282,7 +289,7 @@
     const usadas = new Set(lancamentos(db).filter(x => x.e === e).flatMap(x => [x.a, x.m])), se = (...k) => k.filter(x => usadas.has(x)), E = db.get('entities', e);
     const gerentes = db.all('people').some(p => p.cargo === 'gerente'), recebe = db.all('people').some(p => p.entity === e), tipos = [...new Set(db.all('assets').map(a => a.kind))].filter(k => usadas.has('bens:' + k)).sort(), cats = t => db.all('categories').filter(c => c.type === t).sort((a, b) => a.name.localeCompare(b.name, 'pt'));
     return [
-      ['Bancos e dinheiro', db.all('accounts').filter(c => c.entity === e).map(c => 'din:' + c.id)],
+      ['Contas', db.all('accounts').filter(c => c.entity === e && c.tipo !== 'divida').map(c => 'din:' + c.id)],
       ['Gastos', cats('D').map(c => 'exp:' + c.id)], ['Rendimentos', cats('R').map(c => 'inc:' + c.id)],
       ['Salários e Estado', [...new Set(['exp:salarios', ...(gerentes ? ['exp:salarios_g'] : []), 'exp:encargos', 'ordenados', ...(gerentes ? ['ordenados_g'] : []), 'estado:irs', 'estado:ss', ...(E.iva ? ['estado:iva_d', 'estado:iva_l', 'estado:iva'] : []), ...(recebe ? ['inc:salarios', 'exp:irs', 'exp:ss'] : []), ...se('estado:sep', 'exp:descontos', 'inc:salarios', 'exp:irs', 'exp:ss')])]],
       ['Bens', ['bens', ...tipos.map(k => 'bens:' + k), 'amort', 'exp:amort', 'inc:bens', 'exp:bens']],
@@ -366,7 +373,7 @@
     for (const c of db.all('categories')) liga((c.type === 'D' ? 'exp:' : 'inc:') + c.id, CATS[c.type][c.name]?.[tipo === 'snc' ? 0 : 1]);
   }
   /* Traz dados da primeira versão para esta. Não mexe em nenhum movimento. */
-  const VERSAO = 2, precisaMigrar = db => db.all('entities').some(e => (e.v || 1) < VERSAO);
+  const VERSAO = 3, precisaMigrar = db => db.all('entities').some(e => (e.v || 1) < VERSAO);
   function migrar(db) {
     if (!precisaMigrar(db)) return false;
     /* v2: contas próprias para gerentes, em planos que já existiam */
@@ -375,6 +382,8 @@
       for (const [k, de] of [['exp:salarios_g', 'exp:salarios'], ['ordenados_g', 'ordenados']]) if (!M.has(k)) { const c = perto(String(F[k])), conta = c?.id || M.get(de)?.conta; if (conta) db.put('mapa', { entity: e.id, key: k, conta, rever: c?.code !== String(F[k]) }); }
     } else for (const e of db.all('entities')) { if (e.iva === undefined) db.put('entities', { id: e.id, iva: e.id === 1 }); semear(db, e.id, e.id === 1 ? 'snc' : 'pessoal'); }
     for (const p of db.all('people')) if (p.irs === undefined) { const ss = Math.round((p.gross || 0) * .11); db.put('people', { id: p.id, sub: 0, irs: p.net ? Math.max(0, p.gross - p.net - ss) : 0, tss: 11, tsse: 23.75, dia: 8 }); }
+    /* v3: as contas passam a ter tipo */
+    for (const c of db.all('accounts')) if (!c.tipo) db.put('accounts', { id: c.id, tipo: 'dinheiro' });
     for (const e of db.all('entities')) db.put('entities', { id: e.id, v: VERSAO });
     return true;
   }
@@ -448,7 +457,7 @@
       if (r.paid) falha('Já estava pago.');
       if (c.entity !== r.entity) falha('O salário tem de sair de uma conta de quem paga.');
       const e = db.get('people', r.person).entity; let to = null;
-      if (e && e !== r.entity) { const q = a.to ? db.ver('accounts', a.to, 'Conta de destino') : db.all('accounts').find(x => x.entity === e && !x.off) || falha('Cria primeiro uma conta para quem recebe.');
+      if (e && e !== r.entity) { const q = a.to ? db.ver('accounts', a.to, 'Conta de destino') : db.all('accounts').find(x => x.entity === e && !x.off && x.tipo === 'dinheiro') || falha('Cria primeiro uma conta para quem recebe.');
         if (q.entity !== e) falha('A conta de destino não é de quem recebe o salário.'); to = q.id; }
       return db.put('payroll', { id: r.id, paid: date, account: c.id, to, ...imp });
     },
@@ -550,7 +559,7 @@
       const linhas = a.linhas.map((x, i) => {
         const n = 'Linha ' + (i + 1) + ': ', c = db.get('plano', x.conta); if (!c || c.entity !== e) falha(n + 'falta a conta.'); if (!eFolha(db, c)) falha(n + 'a conta ' + c.code + ' tem subcontas. Escolhe uma delas.');
         const deb = inteiro(x.deb || 0, n + 'débito', 0), cre = inteiro(x.cre || 0, n + 'crédito', 0); if (!deb === !cre) falha(n + 'preenche o débito ou o crédito, só um deles.');
-        const B = db.all('mapa').filter(m => m.entity === e && m.conta === c.id && m.key.startsWith('din:')).map(m => +m.key.slice(4)).filter(id => db.get('accounts', id));
+        const B = db.all('mapa').filter(m => m.entity === e && m.conta === c.id && m.key.startsWith('din:')).map(m => +m.key.slice(4)).filter(id => db.get('accounts', id) && !db.get('accounts', id).off);
         if (B.length > 1) falha(n + 'a conta ' + c.code + ' está ligada a mais do que um banco. Cria uma subconta para cada um.');
         return { conta: c.id, v: deb - cre, din: B[0] || null };
       });
@@ -606,9 +615,10 @@
         case 'entities': { const v = db.get('entities', id) || falha('As entidades são fixas neste protótipo.'); if (v.iva && !r.iva && db.all('moves').some(m => m.entity === id && m.iva)) falha('Já há movimentos com IVA nesta entidade.'); return db.put('entities', { id, name, iva: !!r.iva }); }
         case 'accounts': { const v = id && db.get('accounts', id), e = ent();
           if (v && v.entity !== e && lancamentos(db).some(x => x.a === 'din:' + id)) falha('Esta conta já tem movimentos, não pode mudar de dono.');
-          return db.put('accounts', { id, name, entity: e, opening: inteiro(r.opening || 0, 'Saldo inicial', -1e13), opening_date: data(r.opening_date), off: !!r.off }); }
+          const tipo = TIPOS_CONTA[r.tipo] ? r.tipo : v?.tipo || 'dinheiro', alvo = tipo === 'divida' ? db.ver('entities', r.alvo ?? v?.alvo, 'Entidade que deve').id : null; if (alvo === e) falha('Uma entidade não pode dever a si própria.');
+          return db.put('accounts', { id, name, entity: e, tipo, alvo, opening: inteiro(r.opening || 0, 'Saldo inicial', -1e13), opening_date: data(r.opening_date), off: !!r.off }); }
         case 'categories': { const v = id && db.get('categories', id), type = r.type === 'R' ? 'R' : 'D';
-          if (v && v.type !== type) falha('O tipo da categoria não pode mudar.'); return db.put('categories', { id, name, type }); }
+          if (v && v.type !== type) falha('O tipo da categoria não pode mudar.'); return db.put('categories', { id, name, type, off: !!r.off }); }
         case 'people': { const v = id && db.get('people', id), e = r.entity || null;
           if (v && v.entity !== e && db.all('payroll').some(p => p.person === id)) falha('Esta pessoa já tem salários, não pode mudar de ligação.');
           return db.put('people', { id, name, entity: e, cargo: r.cargo === 'gerente' ? 'gerente' : 'empregado', pay: r.pay === 'hora' ? 'hora' : 'fixo', rate: r.rate || 0, gross: r.gross || 0, irs: r.irs || 0, sub: r.sub || 0, tss: taxa(r.tss ?? 11), tsse: taxa(r.tsse ?? 23.75), dia: +r.dia > 0 && +r.dia <= 24 ? +r.dia : 8, ferias: +r.ferias >= 0 && +r.ferias <= 366 ? +r.ferias : 22 }); }
@@ -646,6 +656,57 @@
       }
       return { n };
     },
+  };
+  /* ---- Importação do Bluecoins ---- */
+  const tipoBlue = s => { s = semAcento(s); return /invest|cript|crypt|poupan|saving/.test(s) ? 'investimento' : /propr/.test(s) ? 'bens' : /receb|receiv|pagar|payable|emprest|loan|hipotec|mortg/.test(s) ? 'pessoa' : /banc|bank|dinheiro|cash|cart|card/.test(s) ? 'dinheiro' : 'pessoa'; };
+  /* Destino proposto para cada conta: pelo tipo que tinha, ou pelo nome se for igual ao de uma entidade. */
+  function proporBlue(db, entity, contas, hoje) {
+    const velho = eMais(hoje, -60), nomes = db.all('entities').filter(e => e.id !== entity).map(e => [semAcento(e.name), e.id]), ja = new Map(db.all('accounts').filter(c => c.blue).map(c => [c.blue, c]));
+    return contas.map(c => { const x = ja.get(c.blue), d = nomes.find(([n]) => n === semAcento(c.nome));
+      return { ...c, existe: !!x, dest: x ? (x.tipo === 'divida' ? 'divida:' + x.alvo : x.tipo) : d ? 'divida:' + d[1] : tipoBlue(c.tipo), off: x ? !!x.off : c.oculta || (Math.abs(c.saldo) < 100 && c.ultimo < velho) }; });
+  }
+  const PALAVRAS = { D: [[/seguro/, 613], [/mercear|supermerc/, 621], [/restaur|comer fora|cafe/, 622], [/combust|carro|auto|portag|estacion|transport|inspe|multa/, 63], [/eletric|agua|gas$|gas |internet|telem|telev|telef/, 612], [/renda|interior|casa|obra|constru/, 611], [/saude|farmac|veterin|medic/, 641], [/educa|escola/, 642], [/feria|viage|viaj|entret|cultura|lazer/, 65], [/impost|taxa|governo/, 668]], R: [[/salari|bonus|ordenado/, 71], [/dividend/, 72], [/renda/, 73], [/invest|juro/, 74]] };
+  OPS.bluecoins = (db, a) => {
+    const e = db.ver('entities', a.entity, 'Entidade').id; if (!Array.isArray(a.contas) || !Array.isArray(a.movs) || !Array.isArray(a.cats) || a.movs.length > 100000) falha('Importação inválida.');
+    const conta = new Map(db.all('accounts').filter(c => c.blue).map(c => [c.blue, c.id])), P = () => planoDe(db, e), pessoal = e !== 1;
+    const nova = (mae, name) => { /* subconta própria no plano, por baixo de mae */
+      const m = P().find(c => c.code === String(mae)); if (!m) return null; for (let i = 1; i < 99; i++) { const code = mae + String(i).padStart(2, '0'); if (!P().some(c => c.code === code)) { const c = OPS.conta(db, { entity: e, code, name }); db.put('plano', { id: c.id, blue: true }); return c.id; } } return null; };
+    if (pessoal && a.contas.some(c => c.dest === 'investimento' && !conta.has(c.blue)) && P().some(c => c.code === '1') && !P().some(c => c.code === '13')) db.put('plano', { entity: e, code: '13', name: 'Investimentos e poupanças', blue: true });
+    const MAE = pessoal ? { dinheiro: 11, notas: 12, investimento: 13, bens: 38, pessoa: 21 } : { dinheiro: 12, notas: 11, investimento: 12, bens: 437, pessoa: 278 }, fechadas = {};
+    let n = 0, existiam = 0;
+    for (const c of a.contas) {
+      if (conta.has(c.blue)) { db.put('accounts', { id: conta.get(c.blue), opening: inteiro(c.ini || 0, 'Saldo inicial', -1e13) }); continue; }
+      const [tipo, alvo] = String(c.dest).split(':'); if (!Number.isSafeInteger(c.blue)) falha('Importação inválida.');
+      const r = OPS.registo(db, { t: 'accounts', row: { name: txt(c.nome) || 'Sem nome', entity: e, tipo, alvo: +alvo || null, opening: c.ini || 0, opening_date: c.primeiro, off: !!c.off } });
+      db.put('accounts', { id: r.id, blue: c.blue }); conta.set(c.blue, r.id);
+      if (tipo === 'divida') continue; const mae = MAE[tipo === 'dinheiro' && /dinheiro|caixa|cofre|carteira|cash/.test(semAcento(c.nome + ' ' + c.tipo)) ? 'notas' : tipo];
+      const pc = c.off ? fechadas[mae] ||= nova(mae, 'Contas antigas') : nova(mae, r.name); if (pc) db.put('mapa', { entity: e, key: 'din:' + r.id, conta: pc, rever: false });
+    }
+    const cat = new Map(), acha = (nome, type) => db.all('categories').find(c => c.type === type && semAcento(c.name) === semAcento(nome));
+    for (const c of a.cats) {
+      const type = c.type === 'R' ? 'R' : 'D', nome = txt(c.nome) || 'Por classificar'; let x = acha(nome, type);
+      if (!x) x = db.put('categories', { name: nome, type, off: !!c.off, blue: true });
+      cat.set(type + c.id, x.id); const key = (type === 'R' ? 'inc:' : 'exp:') + x.id;
+      if (pessoal && !db.all('mapa').some(m => m.entity === e && m.key === key)) { const cod = (PALAVRAS[type].find(([re]) => re.test(semAcento(nome))) || [0, type === 'R' ? 788 : 688])[1], p = P().find(p => p.code === String(cod)); if (p && eFolha(db, p)) db.put('mapa', { entity: e, key, conta: p.id, rever: false }); }
+    }
+    const semCat = type => (acha('Por classificar', type) || db.put('categories', { name: 'Por classificar', type, off: false })).id, vistos = importados(db);
+    for (const m of a.movs) {
+      const imp = 'blue:' + m.id; if (!Number.isSafeInteger(m.id)) falha('Importação inválida.'); if (vistos.has(imp)) { existiam++; continue; } vistos.add(imp);
+      const account = conta.get(m.conta) || falha('Há um movimento de uma conta desconhecida.'), date = data(m.d), b = { date, paid: date, account, amount: inteiro(m.v), desc: txt(m.desc) || 'Sem descrição', note: txt(m.nota, 1000), imp };
+      if (m.t === 'T') { const to = conta.get(m.para) || falha('Há uma transferência para uma conta desconhecida.'); if (to === account) falha('Importação inválida.'); db.put('moves', { ...b, type: 'T', to, nature: null }); }
+      else { const type = m.t === 'R' ? 'R' : 'D'; db.put('moves', { ...b, type, entity: e, category: cat.get(type + m.cat) || semCat(type), party: '', due: null, iva: 0, conta: null, file: null }); }
+      n++;
+    }
+    return { n, existiam };
+  };
+  /* Tira tudo o que veio do Bluecoins e não foi usado noutro sítio. */
+  OPS.desfazerBluecoins = db => {
+    let n = 0; for (const m of db.all('moves')) if (String(m.imp).startsWith('blue:')) { db.del('moves', m.id); n++; }
+    const M = db.all('moves'), Y = db.all('payroll'), usada = id => M.some(m => m.account === id || m.to === id) || Y.some(p => [p.account, p.to, p.irs_account, p.ss_account, p.tax_account].includes(id)) || db.all('manuais').some(m => m.linhas.some(x => x.din === id));
+    let ficaram = 0; for (const c of db.all('accounts')) if (c.blue) usada(c.id) ? ficaram++ : OPS.apagar(db, { t: 'accounts', id: c.id });
+    for (const c of db.all('categories')) if (c.blue && !M.some(m => m.category === c.id)) OPS.apagar(db, { t: 'categories', id: c.id });
+    for (const c of db.all('plano')) if (c.blue && !contaUsada(db, c.id)) db.del('plano', c.id);
+    return { n, ficaram };
   };
   function executar(db, op, args, gravar) {
     if (!Object.hasOwn(OPS, op)) falha('Operação desconhecida.');
@@ -811,6 +872,6 @@
     return db.dump();
   }
 
-  root.Core = { TABELAS, listaFeriados, feriados, diasFerias, feriasEm, saldoFerias, NATUREZAS, Erro, Repo, lancamentos, recibo, antigo, partesEstado, planoDe, folhasDe, chaves, nomeChave, balancete, extrato, documentos, origem, resolver, rever, impostos, migrar, precisaMigrar, tabela, lerExtrato, lerPlano, balanco, resultado, dividas, pendentes, stock, bem, executar, lerCsv, propor, valor, inicial, demo, fimMes, somaMes };
+  root.Core = { TABELAS, TIPOS_CONTA, tipoBlue, proporBlue, listaFeriados, feriados, diasFerias, feriasEm, saldoFerias, NATUREZAS, Erro, Repo, lancamentos, recibo, antigo, partesEstado, planoDe, folhasDe, chaves, nomeChave, balancete, extrato, documentos, origem, resolver, rever, impostos, migrar, precisaMigrar, tabela, lerExtrato, lerPlano, balanco, resultado, dividas, pendentes, stock, bem, executar, lerCsv, propor, valor, inicial, demo, fimMes, somaMes };
   if (typeof module !== 'undefined') module.exports = root.Core;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -9,6 +9,7 @@ Usam-na duas pessoas. A mulher regista o dia a dia, por isso os formulários tê
 - `app/public/core.js`: motor. Corre igual no servidor e no browser. **Todas** as alterações a dados passam por `OPS`, e todos os lançamentos saem de `lancamentos()`.
 - `app/server.js`: servidor Node sem dependências. Login, SQLite (`linhas` guarda cada registo em JSON), ficheiros e cópias diárias.
 - `app/public/app.js` e `style.css`: ecrãs. HTML feito com h`...`, que protege o que é inserido.
+- `app/bluecoins.js`: lê o backup do Bluecoins no servidor. O destino das contas e a gravação estão em `OPS.bluecoins`.
 - `test/`: `node --test test/*.test.js`
 - `build-demo.sh`: cria `demo/`, a mesma app sem servidor e com dados fictícios. Para ver: `python3 -m http.server -d demo`.
 - `Dockerfile`: imagem que corre no Unraid. A pasta `/data` do contentor é a única com dados.

@@ -1,0 +1,9 @@
+# Nunca enviar dados
+data/
+*.db
+*.db-*
+*.fydb
+node_modules/
+.DS_Store
+*.zip
+demo/
