@@ -139,16 +139,16 @@ test('amortização, mudança de dono e venda fecham a zero', () => {
   ok.equal(B[2].bens, 0); ok.ok(C.dividas(db, B).some(d => d.de === 3 && d.a === 2 && d.valor === 700000)); equilibrado(db);
   ok.throws(() => ex('mover', { id, date: '2026-07-01', owner: 1 }), /vendido/);
 });
-test('consumíveis por local', () => {
-  const { db, ex } = novo();
-  ex('compra', { kind: 'consumivel', desc: 'Toner', qty: 5, amount: 10000, entity: 1, account: 1, category: cat(db, 'Material de escritório'), date: '2026-10-05', place: 1 });
-  ex('stock', { item: 1, kind: 'mudar', qty: 2, place: 1, to: 2, date: '2026-10-06' }); ex('stock', { item: 1, kind: 'saida', qty: 1, place: 2, date: '2026-10-07' });
-  ok.deepEqual(C.stock(db)[1], { total: 4, locais: { 1: 3, 2: 1 } }); ok.throws(() => ex('stock', { item: 1, kind: 'saida', qty: 9, place: 1, date: '2026-10-08' }), /Só há 3/);
-  ex('apagar', { t: 'moves', id: 1 }); ok.equal(C.stock(db)[1].total, -1);
+test('consumíveis são despesas normais e os registos antigos ficam guardados', () => {
+  const V = require('./v1-dados.json'), db = new C.Repo(V.dados), ex = (o, a) => C.executar(db, o, a).r; db.transacao(() => C.migrar(db));
+  const velhos = () => JSON.stringify([db.all('items'), db.all('stock')]), antes = velhos(), g = C.resultado(db, '2026-01-01', '2026-12-31', 1).exp; ok.ok(db.all('stock').length);
+  const m = ex('compra', { kind: 'consumivel', desc: 'Toner', qty: 5, amount: 10000, entity: 1, account: 1, category: cat(db, 'Material de escritório'), date: '2026-10-05' });
+  ok.equal(m.type, 'D'); ok.equal(C.resultado(db, '2026-01-01', '2026-12-31', 1).exp, g + 10000); ok.equal(velhos(), antes);
+  ok.throws(() => ex('stock', { item: 1, kind: 'saida', qty: 1, place: 1, date: '2026-10-08' })); ok.throws(() => ex('apagar', { t: 'items', id: 1 }), /Não se pode/); ok.equal(velhos(), antes); equilibrado(db);
 });
 test('uma operação que falha não deixa nada a meio', () => {
   const { db, ex } = novo(), antes = JSON.stringify(db.dump());
-  ok.throws(() => ex('compra', { kind: 'consumivel', desc: 'X', qty: 0, amount: 100, entity: 1, account: 1, category: 1, date: '2026-10-05' }));
+  ok.throws(() => ex('base', { t: 'categories', row: { name: 'X', type: 'D' }, ligar: { 1: 99999 } }));
   ok.throws(() => ex('compra', { kind: 'bem', desc: 'X', amount: 10.5, entity: 1, account: 1, date: '2026-10-05' })); ok.throws(() => ex('constructor', {}));
   ok.equal(JSON.stringify(db.dump()), antes);
 });

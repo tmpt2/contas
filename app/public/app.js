@@ -14,7 +14,7 @@ const mesNome = m => { const s = dt(m + '-15', { month: 'long', year: 'numeric' 
 const guarda = { get(k) { try { return JSON.parse(localStorage.getItem('contas.' + k)); } catch { return null; } }, set(k, v) { if (sim) return; try { localStorage.setItem('contas.' + k, JSON.stringify(v)); } catch {} } };
 
 let sim = null, db, versao, eu, users = [], copia, vApp, blobs = {};
-const S = { vista: 'painel', ent: '*', mes: hoje().slice(0, 7), q: '', tipo: '', nmov: 200, local: '', aba: 'bens', imp: null, blue: null, modo: 'semana', sem: null, pess: null, cab: 'diario', soman: false, hab: 'cal', ano: hoje().slice(0, 4), m1: 1, m2: +hoje().slice(5, 7) };
+const S = { vista: 'painel', ent: '*', mes: hoje().slice(0, 7), q: '', tipo: '', nmov: 200, local: '', imp: null, blue: null, modo: 'semana', sem: null, pess: null, cab: 'diario', soman: false, hab: 'cal', ano: hoje().slice(0, 4), m1: 1, m2: +hoje().slice(5, 7) };
 
 /* Ligação ao servidor. Na demonstração tudo corre aqui, em memória. */
 async function api(m, u, b, tipo) {
@@ -104,7 +104,7 @@ folha.addEventListener('input', ev => aoMudar?.($('form', folha), ev.target));
 folha.addEventListener('click', ev => { if (ev.target === folha) fechar(); });
 function confirmar(titulo, texto, botao, fn) { formulario(titulo, h`<p>${texto}</p>`, fn, { botao }); }
 
-/* Comprei algo: um só formulário para despesas, bens e consumíveis. */
+/* Comprei algo: um só formulário para despesas e bens. */
 function comprei(kind = 'despesa', pre = {}) {
   const u = guarda.get('compra') || {}, ent = S.ent !== '*' ? S.ent : u.entity && g('entities', u.entity) ? u.entity : 1, conta = g('accounts', u.account) ? u.account : conta1(ent);
   formulario('Comprei algo', h`
@@ -113,24 +113,22 @@ function comprei(kind = 'despesa', pre = {}) {
     ${campo('Quem pagou', selContas('account', conta, 'Ainda não está pago'))}
     ${segEnt('entity', ent, 'De quem é')}
     <p class="dica" id="dica" role="status"></p>${camposIva(null, u.ivat)}
-    ${seg('kind', [['despesa', 'Despesa'], ['bem', 'Bem para guardar'], ['consumivel', 'Consumível']], kind, 'Tipo de compra')}
+    ${seg('kind', [['despesa', 'Despesa'], ['bem', 'Bem para guardar']], kind, 'Tipo de compra')}
     <div class="c so-cat">${campo('Categoria', selCat('category', 'D', u.category))}</div>
     ${campo('Tipo de bem', inp('asset_kind', 'Informática', 'list="tipos"'), 'm so-bem')}${campo('Quem usa', sel('user', ord('people'), null, 'Ninguém'), 'm so-bem')}
-    ${campo('Artigo', sel('item', ord('items'), null, 'Artigo novo'), 'm so-con')}${campo('Quantidade', inp('qty', '1', 'inputmode="decimal"'), 'm so-con')}
-    ${campo('Onde está', sel('place', ord('places'), null, 'Sem local'), 'so-loc')}
+    ${campo('Onde está', sel('place', ord('places'), null, 'Sem local'), 'so-bem')}
     ${campo('Data', inp('date', hoje(), 'type="date"'), 'm')}${campo('Pagar até', inp('due', '', 'type="date"'), 'm so-due')}${campo('Garantia até', inp('warranty', '', 'type="date"'), 'm so-bem')}
     ${campo('Perde valor em quantos anos', inp('life', '3', 'inputmode="numeric"'), 'so-bem')}
     ${campo('Fornecedor', inp('party', '', 'list="forn"'), 'm')}${campo('Número de série', inp('serial'), 'm so-bem')}
     ${fich()}<datalist id="tipos">${[...new Set(['Informática', 'Veículos', 'Mobiliário', 'Eletrodomésticos', 'Ferramentas', ...db.all('assets').map(a => a.kind)])].map(x => h`<option>${x}</option>`)}</datalist>${datForn()}`,
     async (o, f) => {
-      const a = { ...o, amount: dinh(o.amount), account: N(o.account), entity: N(o.entity), category: N(o.category), place: N(o.place), user: N(o.user), item: N(o.item), qty: o.kind === 'consumivel' ? quant(o.qty) : 0, life: Math.round(+o.life || 0) };
+      const a = { ...o, amount: dinh(o.amount), account: N(o.account), entity: N(o.entity), category: N(o.category), place: N(o.place), user: N(o.user), life: Math.round(+o.life || 0) };
       if (!o.desc.trim()) throw new Error('Falta dizer o que foi.');
       a.iva = lerIva(o, a.amount); a.conta = o.kind === 'bem' ? null : contaPor(a.entity, o.conta);
       a.file = await enviar($('[name=file]', f).files[0]) || null; await op('compra', a); guarda.set('compra', { entity: a.entity, account: a.account, category: a.category, ivat: g('entities', a.entity).iva ? o.ivat : u.ivat });
-      return a.kind === 'bem' ? 'Compra registada e bem criado' : a.kind === 'consumivel' ? 'Compra registada e stock atualizado' : 'Despesa registada';
-    }, { doc: 1, conta: camposConta(), muda(f, alvo) {
-      const o = ler(f), mostra = (c, s) => $$('.' + c, f).forEach(x => x.hidden = !s); mostra('so-bem', o.kind === 'bem'); mostra('so-con', o.kind === 'consumivel'); mostra('so-cat', o.kind !== 'bem'); mostra('so-loc', o.kind !== 'despesa'); mostra('so-due', !o.account);
-      if (alvo?.name === 'kind' && o.kind === 'consumivel') { const m = db.all('categories').find(c => /escrit/i.test(c.name)); if (m) f.category.value = m.id; }
+      return a.kind === 'bem' ? 'Compra registada e bem criado' : 'Despesa registada';
+    }, { doc: 1, conta: camposConta(), muda(f) {
+      const o = ler(f), mostra = (c, s) => $$('.' + c, f).forEach(x => x.hidden = !s); mostra('so-bem', o.kind === 'bem'); mostra('so-cat', o.kind !== 'bem'); mostra('so-due', !o.account);
       mostra('so-conta', o.kind !== 'bem'); mudaIva(f, o); mudaConta(f, ler(f));
       $('#dica').innerHTML = frase(N(o.entity), N(o.account), Core.valor(o.amount), -1);
     } });
@@ -210,11 +208,6 @@ function editaBem(id) {
 }
 const vender = id => { const b = Core.bem(db, g('assets', id), hoje()); formulario('Vender ou abater: ' + b.name, h`<p class="dim">Valor atual: ${eur(b.valor)}. Se foi para o lixo ou se perdeu, deixa o valor em branco.</p>${campo('Valor recebido', din('amount', 0, 'class="grande"'))}${campo('Onde entrou', selContas('account', conta1(b.dono)))}${campo('Data', inp('date', hoje(), 'type="date"'))}`,
   async o => { await op('vender', { id, date: o.date, amount: dinh(o.amount, 1), account: N(o.account) }); return 'Saída do bem registada'; }, { doc: 1, botao: 'Registar saída' }); };
-function moverStock(id) {
-  const st = Core.stock(db)[id], it = g('items', id), onde = Object.entries(st.locais).filter(([, q]) => q > 0);
-  formulario(it.name, h`<p class="dim">${onde.length ? onde.map(([p, q]) => `${+p ? nm('places', +p) : 'Sem local'}: ${q} ${it.unit}`).join(' · ') : 'Sem stock'}</p>${seg('kind', [['saida', 'Gastei'], ['mudar', 'Mudei de sítio'], ['entrada', 'Entrada']], 'saida', 'O que aconteceu')}${campo('Quantidade', inp('qty', '1', 'inputmode="decimal"'), 'm')}${campo('Local', sel('place', ord('places'), onde[0]?.[0], 'Sem local'), 'm')}${campo('Para onde', sel('to', ord('places'), null, 'Sem local'), 'so-to')}${campo('Data', inp('date', hoje(), 'type="date"'))}`,
-    async o => { await op('stock', { item: id, kind: o.kind, qty: quant(o.qty), place: N(o.place), to: N(o.to), date: o.date }); return 'Stock atualizado'; }, { extra: h`<button type="button" class="bt" data-a="base:items:${id}">Editar artigo</button>`, muda(f) { $$('.so-to', f).forEach(x => x.hidden = ler(f).kind !== 'mudar'); } });
-}
 
 /* Horas */
 const soma = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }, dSem = d => (new Date(d + 'T12:00:00Z').getUTCDay() + 6) % 7, segunda = d => soma(d, -dSem(d));
@@ -342,15 +335,14 @@ async function lerFicheiro(f) {
 /* Conta do plano para um campo de formulário: existente, vazia, ou nova com "código nome". */
 const contaOuNova = (e, t) => { t = String(t || '').trim(); try { return contaPor(e, t); } catch (x) { const m = t.match(/^(\d[\dA-Za-z.\-]*)\s+(\S.*)$/); if (!m) throw x; return { code: m[1], name: m[2] }; } };
 /* Listas base */
-const BASES = { accounts: ['Contas e dinheiro', 'conta'], categories: ['Categorias', 'categoria'], people: ['Pessoas', 'pessoa'], places: ['Locais', 'local'], items: ['Consumíveis', 'artigo'], entities: ['Entidades', 'entidade'] };
+const BASES = { accounts: ['Contas e dinheiro', 'conta'], categories: ['Categorias', 'categoria'], people: ['Pessoas', 'pessoa'], places: ['Locais', 'local'], entities: ['Entidades', 'entidade'] };
 function base(t, id) {
   const liga = (e, k) => db.all('mapa').find(m => m.entity === e && m.key === k)?.conta, r = id ? g(t, id) : {}, f = { entities: () => h`<label class="ck"><input type="checkbox" name="iva" id="f-eiva" ${cru(r.iva ? 'checked' : '')}>Separar o IVA nas compras e vendas</label>`, places: () => '',
     accounts: () => h`${segEnt('entity', r.entity || (S.ent === '*' ? 1 : S.ent), 'De quem é')}${campo('O que é', h`<select id="f-tipo" name="tipo">${Object.entries(Core.TIPOS_CONTA).map(([k, v]) => op1(k, v, r.tipo || 'dinheiro'))}</select>`)}<div class="c so-alvo">${segEnt('alvo', r.alvo || E().find(e => e.id !== (r.entity || 1)).id, 'Quem deve')}</div>${campo('Conta do plano', inp('plano', id ? contaTxt(liga(r.entity, 'din:' + id)) : '', 'list="dl-plano" autocomplete="off" placeholder="Código ou nome"'))}<p class="dica">Para criar uma conta nova no plano, escreve o código e o nome: 1202 Banco novo.</p><div id="dl-pc"></div>${campo('Saldo inicial', inp('opening', num(r.opening || 0), 'inputmode="decimal"'), 'm')}${campo('Nessa data', inp('opening_date', r.opening_date || hoje().slice(0, 4) + '-01-01', 'type="date"'), 'm')}<label class="ck"><input type="checkbox" name="off" id="f-off" ${cru(r.off ? 'checked' : '')}>Esconder esta conta nas listas</label>`,
     categories: () => h`${id ? '' : seg('type', [['D', 'Despesa'], ['R', 'Rendimento']], 'D', 'Tipo')}${E().map(e => h`${campo(h`Conta do plano em ${e.name}`, inp('plano' + e.id, id ? contaTxt(liga(e.id, (r.type === 'R' ? 'inc:' : 'exp:') + id)) : '', `list="dl-p${e.id}" autocomplete="off" placeholder="Código ou nome"`))}${listaPlano(e.id, 'dl-p' + e.id)}`)}<p class="dica">É aqui que decides em que conta caem as despesas desta categoria. Podes deixar em branco onde não se usa.</p><label class="ck"><input type="checkbox" name="off" id="f-coff" ${cru(r.off ? 'checked' : '')}>Esconder esta categoria nas listas</label>`,
-    people: () => h`${campo('De que entidade é', sel('entity', E(), r.entity, 'Nenhuma (trabalhador externo)'))}<p class="dica">Escolhe uma entidade para o salário entrar nas contas dela.</p>${seg('cargo', [['empregado', 'Empregado'], ['gerente', 'Gerente']], r.cargo || 'empregado', 'Na empresa é')}${seg('pay', [['fixo', 'Valor fixo'], ['hora', 'À hora']], r.pay || 'fixo', 'Como é pago')}${campo('Valor por hora', din('rate', r.rate), 'so-hora')}${campo('Bruto habitual', din('gross', r.gross), 'm so-fixo')}${campo('IRS habitual', din('irs', r.irs), 'm so-fixo')}${campo('Subsídios sem descontos', din('sub', r.sub), 'm')}${campo('Horas por dia', inp('dia', hT(r.dia || 8), 'inputmode="decimal"'), 'm')}${campo('Dias de férias por ano', inp('ferias', hT(r.ferias ?? 22), 'inputmode="decimal"'), 'm')}${campo('Segurança Social dela (%)', inp('tss', hT(r.tss ?? 11), 'inputmode="decimal"'), 'm')}${campo('Segurança Social de quem paga (%)', inp('tsse', hT(r.tsse ?? 23.75), 'inputmode="decimal"'), 'm')}`,
-    items: () => h`${campo('Unidade', inp('unit', r.unit || 'un'), 'm')}${campo('Avisar abaixo de', inp('min', r.min || 0, 'inputmode="decimal"'), 'm')}${segEnt('entity', r.entity || 1, 'De quem é')}` }[t];
+    people: () => h`${campo('De que entidade é', sel('entity', E(), r.entity, 'Nenhuma (trabalhador externo)'))}<p class="dica">Escolhe uma entidade para o salário entrar nas contas dela.</p>${seg('cargo', [['empregado', 'Empregado'], ['gerente', 'Gerente']], r.cargo || 'empregado', 'Na empresa é')}${seg('pay', [['fixo', 'Valor fixo'], ['hora', 'À hora']], r.pay || 'fixo', 'Como é pago')}${campo('Valor por hora', din('rate', r.rate), 'so-hora')}${campo('Bruto habitual', din('gross', r.gross), 'm so-fixo')}${campo('IRS habitual', din('irs', r.irs), 'm so-fixo')}${campo('Subsídios sem descontos', din('sub', r.sub), 'm')}${campo('Horas por dia', inp('dia', hT(r.dia || 8), 'inputmode="decimal"'), 'm')}${campo('Dias de férias por ano', inp('ferias', hT(r.ferias ?? 22), 'inputmode="decimal"'), 'm')}${campo('Segurança Social dela (%)', inp('tss', hT(r.tss ?? 11), 'inputmode="decimal"'), 'm')}${campo('Segurança Social de quem paga (%)', inp('tsse', hT(r.tsse ?? 23.75), 'inputmode="decimal"'), 'm')}` }[t];
   formulario((id ? 'Editar ' : 'Criar ') + BASES[t][1], h`${campo('Nome', inp('name', r.name))}${f()}`, async o => {
-    const row = { ...o, id }; for (const k of ['opening', 'rate', 'gross', 'irs', 'sub']) if (k in o) row[k] = dinh(o[k], 1); if ('entity' in o) row.entity = N(o.entity); if ('alvo' in o) row.alvo = N(o.alvo); if ('min' in o) row.min = quant(o.min); for (const k of ['tss', 'tsse', 'dia', 'ferias']) if (k in o) row[k] = quant(o[k]); if (id && t === 'categories') row.type = r.type;
+    const row = { ...o, id }; for (const k of ['opening', 'rate', 'gross', 'irs', 'sub']) if (k in o) row[k] = dinh(o[k], 1); if ('entity' in o) row.entity = N(o.entity); if ('alvo' in o) row.alvo = N(o.alvo); for (const k of ['tss', 'tsse', 'dia', 'ferias']) if (k in o) row[k] = quant(o[k]); if (id && t === 'categories') row.type = r.type;
     const ligar = t === 'categories' ? Object.fromEntries(E().map(e => [e.id, contaOuNova(e.id, o['plano' + e.id])])) : t === 'accounts' && row.tipo !== 'divida' ? { [row.entity]: contaOuNova(row.entity, o.plano) } : undefined;
     await op('base', { t, row, ligar }); return 'Guardado'; },
     { extra: id && t !== 'entities' ? h`<button type="button" class="bt mau" data-a="apagar:${t}:${id}">Apagar</button>` : '', muda(f) { $$('.so-alvo', f).forEach(x => x.hidden = f.tipo.value !== 'divida'); const cx = $('#dl-pc'); if (cx) { const e = ler(f).entity; if (cx.dataset.e !== e) { if (cx.dataset.e) f.plano.value = ''; cx.dataset.e = e; cx.innerHTML = listaPlano(+e, 'dl-plano'); } } const p = ler(f).pay; if (p) { $$('.so-hora', f).forEach(x => x.hidden = p !== 'hora'); $$('.so-fixo', f).forEach(x => x.hidden = p === 'hora'); } } });
@@ -393,11 +385,7 @@ const V = {
     return P.length ? h`<div class="zona">${G.filter(([, L]) => L.length).map(([t, L]) => h`<section style="margin-bottom:28px"><div class="cab"><h2>${t}</h2><b class="num">${eur(s(L))}</b></div><ul class="lista">${L.map(linhaPend)}</ul></section>`)}</div>` : vazio('Não há nada por pagar nem por receber.');
   },
   bens() {
-    const H = hoje(), abas = h`<div class="filtros"><div class="seg">${[['bens', 'Bens'], ['con', 'Consumíveis']].map(([k, l]) => h`<button data-a="aba:${k}" aria-pressed="${S.aba === k}">${l}</button>`)}</div><select id="local" aria-label="Local">${op1('', 'Todos os locais', S.local)}${ord('places').map(p => op1(p.id, p.name, S.local))}</select><button class="bt" data-a="${S.aba === 'bens' ? 'editabem' : 'base:items'}">${S.aba === 'bens' ? 'Já tinha um bem' : 'Novo artigo'}</button></div>`;
-    if (S.aba === 'con') {
-      const st = Core.stock(db), I = ord('items').filter(i => (S.ent === '*' || i.entity === S.ent) && (!S.local || st[i.id].locais[S.local] > 0));
-      return h`${abas}<div class="zona">${I.length ? h`<ul class="lista">${I.map(i => { const s = st[i.id]; return h`<li><button class="linha" data-a="stock:${i.id}">${pt(i.entity)}<span><b>${i.name}</b><small>${Object.entries(s.locais).filter(([, q]) => q).map(([p, q]) => `${+p ? nm('places', +p) : 'Sem local'}: ${q}`).join(' · ') || 'Sem stock'}</small></span><span class="v">${String(s.total).replace('.', ',')} ${i.unit}${i.min && s.total <= i.min ? h`<small class="mau">Está a acabar</small>` : ''}</span></button></li>`; })}</ul>` : vazio('Ainda não há consumíveis.', 'comprei:consumivel', 'Comprei um consumível')}</div>`;
-    }
+    const H = hoje(), abas = h`<div class="filtros"><select id="local" aria-label="Local">${op1('', 'Todos os locais', S.local)}${ord('places').map(p => op1(p.id, p.name, S.local))}</select><button class="bt" data-a="editabem">Já tinha um bem</button></div>`;
     const T = db.all('assets').map(a => Core.bem(db, a, H)).filter(b => (S.ent === '*' || b.dono === S.ent || b.pagou === S.ent) && (!S.local || b.local === +S.local)), A = T.filter(b => !b.venda).sort((a, b) => b.valor - a.valor), X = T.filter(b => b.venda);
     const li = b => h`<li><button class="linha" data-a="bem:${b.id}">${pt(b.dono)}<span><b>${b.name}</b><small>É de ${nm('entities', b.dono)}${b.pagou && b.pagou !== b.dono ? h` · <b style="display:inline">pago por ${nm('entities', b.pagou)}</b>` : ''}${b.venda ? '' : ' · ' + (b.local ? nm('places', b.local) : 'sem local')}${b.quem && !b.venda ? ' · ' + nm('people', b.quem) : ''}</small></span><span class="v">${eur(b.valor)}<small>custou ${eur(b.custo)}</small></span></button></li>`;
     return h`${abas}<div class="zona">${A.length ? h`<ul class="lista">${A.map(li)}</ul>` : vazio('Ainda não há bens aqui.', 'comprei:bem', 'Comprei um bem')}${X.length ? h`<h3 class="dia">Vendidos ou abatidos</h3><ul class="lista">${X.map(li)}</ul>` : ''}</div>`;
@@ -499,12 +487,12 @@ function desenhar() {
 const ir = v => { S.vista = v; S.nmov = 200; S.q = ''; S.conta = null; if (folha.open) fechar(); desenhar(); scrollTo(0, 0); };
 
 const A = {
-  ir, fechar, comprei, bem: i => verBem(+i), mover: i => mover(+i), vender: i => vender(+i), editabem: i => editaBem(N(i)), stock: i => moverStock(+i), base: (t, i) => base(t, N(i)),
+  ir, fechar, comprei, bem: i => verBem(+i), mover: i => mover(+i), vender: i => vender(+i), editabem: i => editaBem(N(i)), base: (t, i) => base(t, N(i)),
   salario: i => salario(N(i)), novosal: i => salario(null, +i), recebi: () => movimento('R'), passei: () => transferencia(),
-  mov: i => { const m = g('moves', +i); movimento(m.type, m); }, ent: e => { S.ent = e === '*' ? '*' : +e; desenhar(); if (S.vista === 'painel') scrollTo(0, 0); }, aba: k => { S.aba = k; desenhar(); }, mes: n => { S.mes = Core.somaMes(S.mes, +n); S.q = ''; desenhar(); },
+  mov: i => { const m = g('moves', +i); movimento(m.type, m); }, ent: e => { S.ent = e === '*' ? '*' : +e; desenhar(); if (S.vista === 'painel') scrollTo(0, 0); }, mes: n => { S.mes = Core.somaMes(S.mes, +n); S.q = ''; desenhar(); },
   maismov: () => { S.nmov += 200; desenhar(); },
   conta: i => { S.vista = 'movs'; S.nmov = 200; S.conta = +i || null; S.q = ''; desenhar(); scrollTo(0, 0); },
-  novo: () => abrir('Registar', h`<div class="escolhas">${[['comprei', 'Comprei algo', 'Despesa, bem ou consumível'], ['recebi', 'Recebi dinheiro', 'Cliente, renda, juros'], ['passei', 'Passei dinheiro', 'Entre contas, reembolsos, conta da casa'], ['verhoras', 'Registar horas', 'Calendário por semana ou mês'], ['ferias', 'Marcar férias', 'Aparecem no calendário'], ['salario', 'Lançar salário', 'Valores do recibo do contabilista']].map(([a, t, s]) => h`<button data-a="${a}">${t}<small>${s}</small></button>`)}</div>`),
+  novo: () => abrir('Registar', h`<div class="escolhas">${[['comprei', 'Comprei algo', 'Despesa ou bem'], ['recebi', 'Recebi dinheiro', 'Cliente, renda, juros'], ['passei', 'Passei dinheiro', 'Entre contas, reembolsos, conta da casa'], ['verhoras', 'Registar horas', 'Calendário por semana ou mês'], ['ferias', 'Marcar férias', 'Aparecem no calendário'], ['salario', 'Lançar salário', 'Valores do recibo do contabilista']].map(([a, t, s]) => h`<button data-a="${a}">${t}<small>${s}</small></button>`)}</div>`),
   modo: k => { if (k === 'mes') S.mes = (S.sem || hoje()).slice(0, 7); else S.sem = segunda(S.mes === hoje().slice(0, 7) ? hoje() : S.mes + '-01'); S.modo = k; desenhar(); }, versem: a => { S.sem = a; S.modo = 'semana'; desenhar(); },
   per: n => { if (S.modo === 'semana') S.sem = +n ? soma(S.sem, n * 7) : segunda(hoje()); else S.mes = +n ? Core.somaMes(S.mes, +n) : hoje().slice(0, 7); desenhar(); },
   enche: async () => { const p = pessoaH(), D = periodo().map(d => diaDe(p.id, d)).filter(x => { const f = feriasDia(p.id, x.date); return dSem(x.date) < 5 && !feriado(x.date) && (!f || f.meio) && !x.n && !x.x; }); if (!D.length) return aviso('Os dias úteis já estão preenchidos'); await op('dias', { person: p.id, dias: D.map(x => ({ ...x, n: (p.dia || 8) * (feriasDia(p.id, x.date) ? .5 : 1) })) }); desenhar(); aviso(D.length + (D.length === 1 ? ' dia preenchido' : ' dias preenchidos')); },
