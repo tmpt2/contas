@@ -14,13 +14,17 @@ Usam-na duas pessoas. A mulher regista o dia a dia, por isso os formulários tê
 - `build-demo.sh`: cria `demo/`, a mesma app sem servidor e com dados fictícios. Para ver: `python3 -m http.server -d demo`.
 - `Dockerfile`: imagem que corre no Unraid. A pasta `/data` do contentor é a única com dados.
 
+## Contas
+
+Só há uma lista: o plano de contas de cada entidade (`plano`). Uma despesa, um rendimento ou um bem guarda o `id` da sua conta em `conta`. Um banco é uma conta do plano com um registo em `accounts` (tipo e saldo inicial), sempre um para um: `proprias()` garante isso. O `mapa` só diz de que conta é cada banco (`din:`) e onde caem os lançamentos automáticos. Quem altera o plano acaba em `arruma()`, para nada ficar sem conta. No ecrã, usa sempre `rot()`: mostra o número só nas entidades com `numeros`. `categories`, `tipos`, `items` e `stock` são registos antigos, que só se guardam.
+
 ## Regras
 
 1. Sem dependências npm e sem passo de compilação. É o que torna a app fácil de manter.
 2. Dinheiro em cêntimos inteiros. Datas em texto `AAAA-MM-DD`.
 3. Cada origem tem de ficar equilibrada por entidade (débitos = créditos). Há um teste, `equilibrado()`. Usa-o em cada funcionalidade nova.
 4. Há dados reais em uso. Uma mudança na forma dos dados precisa de subir `VERSAO`, de um passo em `migrar()` e de um teste com dados antigos. A migração nunca altera valores nem apaga registos.
-5. Tabela nova: acrescentar em `TABELAS`. Ligação nova ao plano: `FIXAS`, `chaves()` e `nomeChave()`.
+5. Tabela nova: acrescentar em `TABELAS`. Lançamento automático novo: `FIXAS`, `chaves()` e `nomeChave()`.
 6. Funcionalidade nova traz testes. Corre todos antes de cada commit.
 7. Nunca pôr dados reais, palavras-passe ou ficheiros de `data/` no repositório.
 8. Os ecrãs têm de funcionar a 390 px de largura e em tema escuro.

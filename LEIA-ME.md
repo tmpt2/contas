@@ -61,16 +61,18 @@ Não entram: a hora, as etiquetas e as fotografias (o backup só tem o nome dela
 
 ## Plano de contas
 
-Em Contabilidade, escolhe a entidade.
+Só há uma lista de contas: o plano de cada entidade. Uma despesa, um rendimento, um bem, um banco ou uma caixa é sempre uma conta desse plano. Em Contabilidade, escolhe a entidade.
 
-1. **Plano**: "Importar plano" lê Excel (.xlsx), CSV, SAF-T da contabilidade (.xml) ou uma lista colada, com código e nome.
-2. **Ligações**: diz em que conta cai cada categoria, banco e imposto. Mudar uma ligação vale também para o que já está registado.
+1. **Plano**: toca numa conta para mudar o nome, o sítio ou o saldo inicial de um banco, ou para a esconder das listas. "Criar conta" pergunta o que é e dentro de que conta fica. "Importar plano" lê Excel (.xlsx), CSV, SAF-T da contabilidade (.xml) ou uma lista colada, com código e nome.
+2. **Lançamentos automáticos** (IVA, salários, desvalorização, dívidas entre entidades): já têm conta. Para mudar, abre a conta de destino e escolhe o que trazer para lá. Vale também para o que já está registado.
 3. **Diário** mostra todos os lançamentos, a débito e crédito. "Novo lançamento" serve para acertos, saldos de abertura ou capital. Só grava se o débito for igual ao crédito.
 4. **Balancete** e **Impostos** mostram o resultado.
 
-Em cada formulário, "Contabilidade" mostra o lançamento enquanto preenches. Fica aberto ou fechado conforme o deixaste nesse aparelho. Ao criares uma categoria ou um banco, escolhes logo a conta do plano, ou crias uma nova escrevendo código e nome.
+Em cada formulário, "Contabilidade" mostra o lançamento enquanto preenches. Fica aberto ou fechado conforme o deixaste nesse aparelho.
 
 Cada entidade tem o seu plano. A empresa começa com um resumo do SNC, tu e a família com um plano simples. São só pontos de partida.
+
+Em Definições, Entidades, escolhes se os números das contas aparecem. Começam visíveis na empresa e escondidos em ti e na família.
 
 Em Definições, Pessoas, indica se cada pessoa é gerente ou empregado: o gerente usa a 631 e a 2311, o empregado a 632 e a 2312. Mudar isto vale também para os salários já lançados.
 

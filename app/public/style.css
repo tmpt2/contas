@@ -107,13 +107,12 @@ details summary{cursor:pointer;font-weight:650;min-height:44px;display:flex;alig
 .cont{font-style:normal;background:var(--mau);color:var(--bg);border-radius:99px;font-size:13px;font-weight:700;padding:0 7px}
 .lk{border:0;background:none;padding:0;min-height:32px;font-weight:700;text-decoration:underline;text-underline-offset:3px;text-align:left}
 .bal td:first-child{padding:0}.bal td button{display:flex;align-items:center;border:0;background:none;text-align:left;width:100%;min-height:44px;padding-block:8px}.bal td button:hover{text-decoration:underline}.bal .cod{flex:none;min-width:52px;font-weight:700;margin-right:8px}.bal .pai{font-weight:700}.bal .n0{background:var(--raise)}.bal .n0 .cod,.bal .n0 button{font-weight:850}tfoot th{color:var(--ink);font-size:16px;font-weight:800;border-top:2px solid var(--ink);border-bottom:0}
-.linha.pl{grid-template-columns:auto minmax(0,1fr);min-height:46px}.pl b{min-width:56px}
-.lig{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:4px 20px;align-items:center;padding:7px 0}.lig label{font-weight:600}.lig small:empty{display:none}
+.linha.pl{grid-template-columns:auto minmax(0,1fr);min-height:46px}.pl b{min-width:56px}.linha.pl.sn{grid-template-columns:minmax(0,1fr)}.pl.pai span{font-weight:650}.so-din{gap:14px}.pl small{color:var(--dim);font-weight:500}
 @media(max-width:900px){.semana{grid-template-columns:minmax(0,1fr);gap:8px}.semana .dia-c{grid-template-columns:58px minmax(0,1fr) minmax(0,1fr);align-items:end;padding:10px}.semana h3{align-self:center;min-height:0}.semana .dd{grid-column:1/-1}.semana .dd span{display:none}.semana .hh{min-height:48px!important}}
 @media(max-width:760px){
  .sal{grid-template-columns:minmax(0,1fr)}.rec{grid-template-columns:repeat(2,minmax(0,1fr));padding-left:23px}
  .filtros #pess{margin-left:0;flex:1 1 140px}.cal-g{grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.cal-t .tot{display:none}.cal button.tot{grid-column:1/-1;text-align:right;min-height:28px;font-size:14px;color:var(--dim)}.cal button.tot:empty{display:none}.cal .dia-c{padding:4px 2px}.cal .dia-c>span{padding:0 4px;font-size:13px}.cal input{font-size:17px!important}
- .bal .dc{display:none}.bal .cod{min-width:42px}.lig{grid-template-columns:minmax(0,1fr)}
+ .bal .dc{display:none}.bal .cod{min-width:42px}
  .imposto thead{display:none}.imposto tr{display:grid;padding:10px 0;border-bottom:1px solid var(--line)}.imposto td,.imposto th{border:0;padding:3px 0;display:flex;justify-content:space-between;gap:12px;white-space:normal}.imposto td:first-child{font-weight:800}.imposto [data-l]::before{content:attr(data-l);font-weight:500;color:var(--dim);font-size:15px}
 }
 /* Férias e feriados */
