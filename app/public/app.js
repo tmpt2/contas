@@ -158,13 +158,13 @@ function movimento(tipo, m) {
     { doc: 1, conta: B ? '' : camposConta(m), extra: m ? h`${B && h`<button type="button" class="bt" data-a="bem:${m.asset}">Ver bem</button>`}${m.type === 'D' && h`<button type="button" class="bt" data-a="tornarbem:${m.id}">Transformar em bem</button>`}<button type="button" class="bt mau" data-a="apagar:moves:${m.id}">Apagar</button>` : '', muda(f) { const o = ler(f); $$('.so-due', f).forEach(x => x.hidden = !!o.account); $$('.so-paid', f).forEach(x => x.hidden = !o.account || !m); mudaIva(f, o); if (!B) mudaConta(f, o, R); $('#dica').innerHTML = frase(N(o.entity), N(o.account), Core.valor(o.amount), R ? 1 : -1); } });
 }
 function transferencia(m, pre = {}) {
-  const x = m || pre, C = db.all('accounts').filter(c => !c.off && c.tipo === 'dinheiro');
+  const x = m || pre, cb = Core.contaBens(db, m), C = db.all('accounts').filter(c => !c.off && c.tipo === 'dinheiro');
   formulario(m ? 'Editar transferência' : pre.titulo || 'Passei dinheiro', h`
     ${campo('Valor', din('amount', x.amount, 'class="grande"'))}${campo('Saiu de', selContas('account', x.account || conta1(S.ent === '*' ? 1 : S.ent), null, null, true))}${campo('Entrou em', selContas('to', x.to || C.find(c => c.id !== conta1(S.ent === '*' ? 1 : S.ent))?.id, null, null, true))}
     <div class="c so-nat">${campo('Motivo', h`<select id="f-nature" name="nature">${Object.entries(Core.NATUREZAS).map(([k, v]) => op1(k, v, x.nature || 'divida'))}</select>`)}</div><p class="dica" id="dica" role="status"></p>
     ${campo('Data', inp('date', x.date || hoje(), 'type="date"'))}${campo('Descrição', inp('desc', x.desc))}`,
     async o => { await op('movimento', { ...o, id: m?.id, type: 'T', amount: dinh(o.amount), account: N(o.account), to: N(o.to) }); return m ? 'Alterações guardadas' : 'Transferência registada'; },
-    { doc: 1, extra: m ? h`<button type="button" class="bt mau" data-a="apagar:moves:${m.id}">Apagar</button>` : '', muda(f) {
+    { doc: 1, extra: m ? h`${cb && h`<button type="button" class="bt" data-a="${cb === 'compra' ? 'tornarbem' : 'tornarvenda'}:${m.id}">${cb === 'compra' ? 'Transformar em bem' : 'É a venda de um bem'}</button>`}<button type="button" class="bt mau" data-a="apagar:moves:${m.id}">Apagar</button>` : '', muda(f) {
       const o = ler(f), p = g('accounts', N(o.account))?.entity, q = g('accounts', N(o.to))?.entity, dif = p !== q; $('.so-nat', f).hidden = !dif;
       const B = Core.balanco(db, '9999-12-31'), d = (B[p]?.ic[q] || 0), v = Core.valor(o.amount) || 0;
       $('#dica').innerHTML = !dif ? '' : o.nature === 'divida' ? val(m ? h`Conta como empréstimo ou reembolso entre ${tag(p)} e ${tag(q)}` : d + v > 0 ? h`${tag(q)} fica a dever ${eur(d + v)} a ${tag(p)}` : d + v < 0 ? h`${tag(p)} ainda fica a dever ${eur(-d - v)} a ${tag(q)}` : h`${tag(p)} e ${tag(q)} ficam sem dívidas entre si`) : val(h`Sai do património de ${tag(p)} e entra no de ${tag(q)}, sem criar dívida`);
@@ -196,11 +196,18 @@ function verBem(id) {
     <div class="bts">${!v && h`<button class="bt p" data-a="mover:${id}">Mudar local, uso ou dono</button><button class="bt" data-a="vender:${id}">Vender ou abater</button>`}${verFicheiro(b.file || c?.file)}<button class="bt" data-a="editabem:${id}">Editar ficha</button>${c && h`<button class="bt" data-a="mov:${c.id}">Editar compra</button>`}<button class="bt mau" data-a="apagar:assets:${id}">Apagar</button></div></div>`);
 }
 function tornarBem(id) {
-  const m = g('moves', id);
-  formulario('Transformar em bem', h`<p>A despesa de <b class="num">${eur(m.amount)}</b> de ${dtl(m.date)} passa a compra de um bem. Deixa de contar como gasto em ${nm('categories', m.category)}.</p>${campo('Nome do bem', inp('name', m.desc))}
-    ${campo('Tipo de bem', inp('asset_kind', 'Informática', 'list="tipos"'), 'm')}${campo('Quem usa', sel('user', ord('people'), null, 'Ninguém'), 'm')}${campo('Onde está', sel('place', ord('places'), null, 'Sem local'))}
-    ${campo('Perde valor em quantos anos', inp('life', '3', 'inputmode="numeric"'), 'm')}${campo('Garantia até', inp('warranty', '', 'type="date"'), 'm')}${campo('Número de série', inp('serial'))}${tiposBem()}`,
-    async o => { if (!o.name.trim()) throw new Error('Falta o nome do bem.'); await op('tornarBem', { ...o, id, user: N(o.user), place: N(o.place), life: Math.round(+o.life || 0) }); return 'Despesa transformada em bem'; }, { doc: 1, botao: 'Transformar' });
+  const m = g('moves', id), T = m.type === 'T';
+  formulario('Transformar em bem', h`<p>${T ? 'A transferência' : 'A despesa'} de <b class="num">${eur(m.amount)}</b> de ${dtl(m.date)} passa a compra de um bem. ${T ? h`O valor sai da conta ${nm('accounts', m.to)} e fica na ficha do bem.` : h`Deixa de contar como gasto em ${nm('categories', m.category)}.`}</p>${campo('Nome do bem', inp('name', m.desc))}
+    ${campo('Tipo de bem', inp('asset_kind', T ? 'Outros' : 'Informática', 'list="tipos"'), 'm')}${campo('Quem usa', sel('user', ord('people'), null, 'Ninguém'), 'm')}${campo('Onde está', sel('place', ord('places'), null, 'Sem local'))}
+    ${campo('Perde valor em quantos anos', inp('life', T ? '0' : '3', 'inputmode="numeric"'), 'm')}${campo('Garantia até', inp('warranty', '', 'type="date"'), 'm')}<p class="dica">Com 0 anos, o bem mantém o valor.</p>${campo('Número de série', inp('serial'))}${tiposBem()}`,
+    async o => { if (!o.name.trim()) throw new Error('Falta o nome do bem.'); await op('tornarBem', { ...o, id, user: N(o.user), place: N(o.place), life: Math.round(+o.life || 0) }); return T ? 'Transferência transformada em bem' : 'Despesa transformada em bem'; }, { doc: 1, botao: 'Transformar' });
+}
+function tornarVenda(id) {
+  const m = g('moves', id), c = g('accounts', m.account), L = db.all('assets').map(a => Core.bem(db, a, m.date)).filter(b => b.date <= m.date && b.dono === c.entity && !db.all('moves').some(x => x.type === 'V' && x.asset === b.id)).sort((a, b) => a.name.localeCompare(b.name));
+  if (!L.length) return abrir('Venda de um bem', h`<div class="corpo"><p>Ainda não há nenhum bem de ${tag(c.entity)} comprado até ${dtl(m.date)}.</p><p>Abre primeiro a transferência da compra e escolhe "Transformar em bem". Depois volta aqui.</p></div>`);
+  formulario('Venda de um bem', h`<p>Entraram <b class="num">${eur(m.amount)}</b> a ${dtl(m.date)}${m.desc && h`: ${m.desc}`}.</p>${campo('Que bem foi vendido', sel('asset', L, null, 'Escolhe o bem'))}<p class="dica" id="dica" role="status"></p>`,
+    async o => { if (!o.asset) throw new Error('Escolhe o bem que foi vendido.'); await op('tornarVenda', { id, asset: N(o.asset) }); return 'Venda ligada ao bem'; },
+    { doc: 1, botao: 'Ligar venda', muda(f) { const b = L.find(b => b.id === N(ler(f).asset)), d = b && m.amount - b.valor; $('#dica').innerHTML = !b ? '' : val(h`Valia ${eur(b.valor)}. ${d ? h`${d > 0 ? 'Ganho' : 'Perda'} de ${eur(Math.abs(d))}` : 'Sem ganho nem perda'}`); } });
 }
 function mover(id) {
   const b = Core.bem(db, g('assets', id), '9999-12-31');
@@ -495,7 +502,7 @@ function desenhar() {
 const ir = v => { S.vista = v; S.nmov = 200; S.q = ''; S.conta = null; if (folha.open) fechar(); desenhar(); scrollTo(0, 0); };
 
 const A = {
-  ir, fechar, comprei, bem: i => verBem(+i), tornarbem: i => tornarBem(+i), mover: i => mover(+i), vender: i => vender(+i), editabem: i => editaBem(N(i)), base: (t, i) => base(t, N(i)),
+  ir, fechar, comprei, bem: i => verBem(+i), tornarbem: i => tornarBem(+i), tornarvenda: i => tornarVenda(+i), mover: i => mover(+i), vender: i => vender(+i), editabem: i => editaBem(N(i)), base: (t, i) => base(t, N(i)),
   salario: i => salario(N(i)), novosal: i => salario(null, +i), recebi: () => movimento('R'), passei: () => transferencia(),
   mov: i => { const m = g('moves', +i); movimento(m.type, m); }, ent: e => { S.ent = e === '*' ? '*' : +e; desenhar(); if (S.vista === 'painel') scrollTo(0, 0); }, mes: n => { S.mes = Core.somaMes(S.mes, +n); S.q = ''; desenhar(); },
   maismov: () => { S.nmov += 200; desenhar(); },

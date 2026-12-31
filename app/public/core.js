@@ -390,6 +390,12 @@
     const life = inteiro(a.life || 0, 'Anos de vida útil', 0); if (life > 100) falha('Anos de vida útil inválidos.');
     return db.put('assets', { ...base, kind: txt(a.asset_kind) || 'Outros', place: a.place || null, user: a.user || null, life, warranty: dataOpc(a.warranty, 'Fim da garantia'), serial: txt(a.serial), ev: [] });
   };
+  /* Transferência com a conta do valor total dos bens: 'compra' se entrou lá, 'venda' se saiu de lá.
+     Uma contribuição ou dividendos entre entidades não serve, porque passaria a ser uma dívida. */
+  const contaBens = (db, m) => {
+    if (m?.type !== 'T' || (m.nature && m.nature !== 'divida')) return null;
+    const [de, para] = [m.account, m.to].map(c => db.get('accounts', c)?.tipo === 'bens'); return de === para ? null : para ? 'compra' : 'venda';
+  };
   /* Operações. É a única forma de alterar dados, tanto na app como no servidor. */
   const OPS = {
     compra(db, a) {
@@ -467,11 +473,26 @@
       db.ver('entities', a.owner, 'Entidade');
       return db.put('assets', { ...c, owner: a.owner, date: data(a.date), cost: inteiro(a.cost, 'Valor', 0), place: a.place || null, user: a.user || null, ev: [] });
     },
-    /* Uma despesa que afinal era um bem. O movimento é o mesmo: mantém valor, pagamento, fatura e origem da importação. */
+    /* Uma despesa, ou uma transferência para a conta de bens, que afinal era a compra de um bem. O movimento é o mesmo: mantém valor, pagamento, fatura e origem da importação. */
     tornarBem(db, a) {
-      const m = db.ver('moves', a.id, 'Movimento'); if (m.type !== 'D') falha('Só uma despesa pode passar a bem.');
+      const m = db.ver('moves', a.id, 'Movimento');
+      if (contaBens(db, m) === 'compra') {
+        const nome = txt(a.name) || m.desc || falha('Falta preencher: nome do bem.'), e = db.get('accounts', m.to).entity;
+        const as = bemComprado(db, a, { name: nome, owner: e, date: m.date, note: m.note || '' });
+        return db.put('moves', { id: m.id, type: 'B', asset: as.id, entity: e, desc: m.desc || nome, party: '', iva: 0, to: null, nature: null, category: null, conta: null, due: null });
+      }
+      if (m.type !== 'D') falha('Só uma despesa ou uma transferência para a conta de bens pode passar a bem.');
       const as = bemComprado(db, a, { name: txt(a.name) || m.desc || falha('Falta preencher: nome do bem.'), owner: m.entity, date: m.date, note: m.note || '' });
       return db.put('moves', { id: m.id, type: 'B', asset: as.id, category: null, conta: null });
+    },
+    /* Uma transferência que saiu da conta de bens e afinal era a venda de um deles. */
+    tornarVenda(db, a) {
+      const m = db.ver('moves', a.id, 'Movimento'); if (contaBens(db, m) !== 'venda') falha('Só uma transferência que saiu da conta de bens pode passar a venda.');
+      const b = db.ver('assets', a.asset, 'Bem');
+      if (vendaBem(db, b.id)) falha('Este bem já foi vendido ou abatido.');
+      if (m.date < b.date || (b.ev || []).some(e => e.date > m.date)) falha('A data é anterior à última alteração deste bem.');
+      if (donoEm(b, m.date) !== db.get('accounts', m.account).entity) falha('Este bem é de outra entidade.');
+      return db.put('moves', { id: m.id, type: 'V', asset: b.id, account: m.to, to: null, nature: null, desc: m.desc || 'Venda: ' + b.name, party: '' });
     },
     mover(db, a) {
       const b = db.ver('assets', a.id, 'Bem'), date = data(a.date), ev = b.ev || [], at = bem(db, b, '9999-12-31');
@@ -687,7 +708,7 @@
   };
   /* Tira tudo o que veio do Bluecoins e não foi usado noutro sítio. */
   OPS.desfazerBluecoins = db => {
-    let n = 0; for (const m of db.all('moves')) if (String(m.imp).startsWith('blue:')) { OPS.apagar(db, { t: 'moves', id: m.id }); n++; }
+    let n = 0; for (const m of db.all('moves')) if (String(m.imp).startsWith('blue:')) { if (db.get('moves', m.id)) OPS.apagar(db, { t: 'moves', id: m.id }); n++; } /* ao apagar uma compra, a venda do bem já saiu */
     const M = db.all('moves'), Y = db.all('payroll'), usada = id => M.some(m => m.account === id || m.to === id) || Y.some(p => [p.account, p.to, p.irs_account, p.ss_account, p.tax_account].includes(id)) || db.all('manuais').some(m => m.linhas.some(x => x.din === id));
     let ficaram = 0; for (const c of db.all('accounts')) if (c.blue) usada(c.id) ? ficaram++ : OPS.apagar(db, { t: 'accounts', id: c.id });
     for (const c of db.all('categories')) if (c.blue && !M.some(m => m.category === c.id)) OPS.apagar(db, { t: 'categories', id: c.id });
@@ -856,6 +877,6 @@
     return db.dump();
   }
 
-  root.Core = { TABELAS, TIPOS_CONTA, tipoBlue, proporBlue, listaFeriados, feriados, diasFerias, feriasEm, saldoFerias, NATUREZAS, Erro, Repo, lancamentos, recibo, antigo, partesEstado, planoDe, folhasDe, chaves, nomeChave, balancete, extrato, documentos, origem, resolver, rever, impostos, migrar, precisaMigrar, tabela, lerExtrato, lerPlano, balanco, resultado, dividas, pendentes, bem, executar, lerCsv, propor, valor, inicial, demo, fimMes, somaMes };
+  root.Core = { TABELAS, TIPOS_CONTA, tipoBlue, proporBlue, listaFeriados, feriados, diasFerias, feriasEm, saldoFerias, NATUREZAS, Erro, Repo, lancamentos, recibo, antigo, partesEstado, planoDe, folhasDe, chaves, nomeChave, balancete, extrato, documentos, origem, resolver, rever, impostos, migrar, precisaMigrar, tabela, lerExtrato, lerPlano, balanco, resultado, dividas, pendentes, bem, contaBens, executar, lerCsv, propor, valor, inicial, demo, fimMes, somaMes };
   if (typeof module !== 'undefined') module.exports = root.Core;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
