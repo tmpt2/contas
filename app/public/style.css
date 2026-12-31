@@ -132,3 +132,7 @@ details summary{cursor:pointer;font-weight:650;min-height:44px;display:flex;alig
 @media(max-width:600px){.ml{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px;border-bottom:1px solid var(--line);padding-bottom:8px}.ml .ml-c{grid-column:1/-1}}
 #doc{margin-top:12px}#doc .tdoc:last-child{margin-bottom:0}
 @media(max-width:600px){.seg.cinco{gap:0}.seg.cinco button{padding:0 8px;font-size:15px;flex:1 0 auto;justify-content:center}}
+/* Importação do Bluecoins */
+.blue{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,300px) 104px;gap:6px 16px;align-items:center;padding:8px 4px}.blue b{display:block;font-weight:650}.blue small{color:var(--dim);font-size:14px}#b-ant{margin-top:18px}
+@media(max-width:760px){.blue{grid-template-columns:minmax(0,1fr) auto}.blue>span:first-child{grid-column:1/-1}}
+@media(max-width:760px){main .pe{bottom:calc(66px + env(safe-area-inset-bottom,0px))}}

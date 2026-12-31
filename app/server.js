@@ -3,7 +3,7 @@
 'use strict';
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
-const Core = require('./public/core.js');
+const Core = require('./public/core.js'), { lerBluecoins } = require('./bluecoins.js');
 
 const DATA = process.env.DATA_DIR || '/data', PORT = +(process.env.PORT || 8080), PUB = path.join(__dirname, 'public');
 const FILES = path.join(DATA, 'files'), BACK = path.join(DATA, 'backups');
@@ -84,7 +84,7 @@ const corpo = (req, max) => new Promise((ok, ko) => {
   req.on('data', c => { n += c.length; if (n > max) { ko(new Http(413, 'Ficheiro demasiado grande.')); req.pause(); } else p.push(c); });
   req.on('end', () => ok(Buffer.concat(p))); req.on('error', ko);
 });
-const json = async req => { try { return JSON.parse((await corpo(req, 8e6)).toString('utf8')) || {}; } catch (e) { if (e instanceof Http) throw e; erro(400, 'Pedido inválido.'); } };
+const json = async (req, max = 1e6) => { try { return JSON.parse((await corpo(req, max)).toString('utf8')) || {}; } catch (e) { if (e instanceof Http) throw e; erro(400, 'Pedido inválido.'); } };
 const EXT = b => b.subarray(0, 3).equals(Buffer.from([255, 216, 255])) ? 'jpg' : b.subarray(0, 4).equals(Buffer.from([137, 80, 78, 71])) ? 'png' : b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' ? 'webp' : b.toString('latin1', 0, 5) === '%PDF-' ? 'pdf' : null;
 const MIME = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf' };
 
@@ -122,7 +122,10 @@ async function tratar(req, res) {
   switch (rota) {
     case 'GET /api/dados': return envia(200, { dados: db.dump(), versao, app: VERSAO, eu: eu.name, users: q.users.all(), copia: fs.readdirSync(BACK).filter(f => /^\d{4}-/.test(f) && f.endsWith('.db')).sort().pop()?.slice(0, 10) || null });
     case 'GET /api/versao': return envia(200, { versao });
-    case 'POST /api/op': { const a = await json(req), r = Core.executar(db, a.op, a.args, gravar); versao++; return envia(200, { ...r, versao }); }
+    case 'POST /api/bluecoins': return envia(200, lerBluecoins(await corpo(req, 60e6), DATA));
+    case 'POST /api/op': { const a = await json(req, 60e6);
+      if (a.op === 'bluecoins') sql.prepare('VACUUM INTO ?').run(path.join(BACK, `antes-do-bluecoins-${Date.now()}.db`));
+      const r = Core.executar(db, a.op, a.args, gravar); versao++; return envia(200, { ...r, versao }); }
     case 'POST /api/sair': sql.prepare('DELETE FROM sessions WHERE h=?').run(eu.h); return envia(200, { ok: true }, cookie('', 0));
     case 'POST /api/ficheiro': {
       const b = await corpo(req, 15e6), x = EXT(b) || erro(400, 'Só aceita fotografias (JPG, PNG, WebP) e PDF.'), n = crypto.randomBytes(12).toString('hex') + '.' + x;
