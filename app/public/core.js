@@ -3,6 +3,7 @@
    Cada registo gera sozinho lançamentos de partida dobrada: ver lancamentos(). */
 (function (root) {
   'use strict';
+  /* 'items' e 'stock' eram os consumíveis, que a app deixou de ter. Ficam só para guardar os registos antigos. */
   const TABELAS = ['entities', 'accounts', 'categories', 'people', 'places', 'assets', 'moves', 'payroll', 'hours', 'items', 'stock', 'plano', 'mapa', 'ferias', 'feriados', 'manuais'];
   const NATUREZAS = {
     divida: 'Empréstimo ou reembolso', apoio: 'Contribuição (não é para devolver)', dividendo: 'Dividendos',
@@ -239,12 +240,6 @@
     P.push(...Object.values(G));
     return P.sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : 0);
   }
-  function stock(db) {
-    const R = {};
-    for (const i of db.all('items')) R[i.id] = { total: 0, locais: {} };
-    for (const s of db.all('stock')) { const r = R[s.item]; if (!r) continue; r.total = +(r.total + s.qty).toFixed(3); r.locais[s.place || 0] = +((r.locais[s.place || 0] || 0) + s.qty).toFixed(3); }
-    return R;
-  }
 
   const importados = db => new Set([...db.all('moves'), ...db.all('payroll')].flatMap(m => [m.imp, m.irs_imp, m.ss_imp, m.tax_imp]).filter(Boolean));
   /* ---- Plano de contas ----
@@ -404,13 +399,7 @@
         return db.put('moves', { ...base, type: 'B', asset: as.id, category: null });
       }
       db.ver('categories', a.category, 'Categoria');
-      const m = db.put('moves', { ...base, type: 'D', category: a.category, conta: contaDe(db, a) });
-      if (kind === 'consumivel') {
-        if (!(a.qty > 0)) falha('A quantidade tem de ser maior do que zero.');
-        let it = a.item ? db.ver('items', a.item, 'Artigo') : db.put('items', { name: desc, unit: 'un', entity: a.entity, min: 0 });
-        db.put('stock', { item: it.id, date, qty: a.qty, place: a.place || null, desc: 'Compra', move: m.id });
-      }
-      return m;
+      return db.put('moves', { ...base, type: 'D', category: a.category, conta: contaDe(db, a) });
     },
     movimento(db, a) {
       const velho = a.id ? db.ver('moves', a.id, 'Movimento') : null, type = velho ? velho.type : a.type;
@@ -590,17 +579,6 @@
       for (const m of db.all('moves')) if (m.conta && m.entity === e && codVelho.has(m.conta)) { const c = perto(codVelho.get(m.conta)); if (c?.id !== m.conta) db.put('moves', { id: m.id, conta: c?.id || null }); }
       return { n: novas.length, rever: rever(db, e) };
     },
-    stock(db, a) {
-      const it = db.ver('items', a.item, 'Artigo'), date = data(a.date); if (!(a.qty > 0)) falha('A quantidade tem de ser maior do que zero.');
-      const ha = stock(db)[it.id].locais[a.place || 0] || 0;
-      if (a.kind !== 'entrada' && a.qty > ha) falha('Só há ' + ha + ' ' + it.unit + ' nesse local.');
-      if (a.kind === 'mudar') {
-        if ((a.place || null) === (a.to || null)) falha('O local de origem e o de destino são o mesmo.');
-        db.put('stock', { item: it.id, date, qty: -a.qty, place: a.place || null, desc: 'Mudança' });
-        return db.put('stock', { item: it.id, date, qty: a.qty, place: a.to || null, desc: 'Mudança' });
-      }
-      return db.put('stock', { item: it.id, date, qty: a.kind === 'entrada' ? a.qty : -a.qty, place: a.place || null, desc: txt(a.desc) || (a.kind === 'entrada' ? 'Entrada' : 'Gasto') });
-    },
     base(db, a) {
       const g = OPS.registo(db, a), pre = { categories: g.type === 'R' ? 'inc:' : 'exp:', accounts: 'din:' }[a.t];
       /* contas do plano escolhidas no próprio formulário; { code, name } cria a conta */
@@ -623,21 +601,19 @@
           if (v && v.entity !== e && db.all('payroll').some(p => p.person === id)) falha('Esta pessoa já tem salários, não pode mudar de ligação.');
           return db.put('people', { id, name, entity: e, cargo: r.cargo === 'gerente' ? 'gerente' : 'empregado', pay: r.pay === 'hora' ? 'hora' : 'fixo', rate: r.rate || 0, gross: r.gross || 0, irs: r.irs || 0, sub: r.sub || 0, tss: taxa(r.tss ?? 11), tsse: taxa(r.tsse ?? 23.75), dia: +r.dia > 0 && +r.dia <= 24 ? +r.dia : 8, ferias: +r.ferias >= 0 && +r.ferias <= 366 ? +r.ferias : 22 }); }
         case 'places': return db.put('places', { id, name });
-        case 'items': return db.put('items', { id, name, unit: txt(r.unit) || 'un', entity: ent(), min: +r.min || 0 });
         default: falha('Tabela inválida.');
       }
     },
     apagar(db, a) {
-      if (!TABELAS.includes(a.t) || a.t === 'entities') falha('Não se pode apagar.');
+      if (!TABELAS.includes(a.t) || ['entities', 'items', 'stock'].includes(a.t)) falha('Não se pode apagar.');
       const r = db.ver(a.t, a.id, 'Registo'), usa = (t, ...cs) => db.all(t).some(x => cs.some(c => x[c] === a.id)), emUso = () => falha('Está em uso, por isso não se pode apagar.');
       if (a.t === 'accounts' && (db.all('manuais').some(m => m.linhas.some(x => x.din === a.id)) || usa('moves', 'account', 'to') || usa('payroll', 'account', 'to', 'tax_account', 'irs_account', 'ss_account'))) emUso();
       if (a.t === 'categories' && usa('moves', 'category')) emUso();
       const nosBens = c => db.all('assets').some(x => x[c] === a.id || (x.ev || []).some(e => e[c] === a.id));
       if (a.t === 'people' && (usa('payroll', 'person') || usa('hours', 'person') || usa('ferias', 'person') || nosBens('user'))) emUso();
-      if (a.t === 'places' && (usa('stock', 'place') || nosBens('place'))) emUso();
+      if (a.t === 'places' && nosBens('place')) emUso();
       if (a.t === 'plano' && contaUsada(db, a.id)) falha('Esta conta está ligada. Muda primeiro a ligação.');
       const chave = { accounts: ['din:'], categories: ['exp:', 'inc:'] }[a.t]; if (chave) for (const m of db.all('mapa')) if (chave.some(k => m.key === k + a.id)) db.del('mapa', m.id);
-      if (a.t === 'items') for (const s of db.all('stock')) if (s.item === a.id) db.del('stock', s.id);
       const limpaBem = id => { for (const m of db.all('moves')) if (m.asset === id) db.del('moves', m.id); db.del('assets', id); };
       if (a.t === 'assets') return limpaBem(a.id);
       if (a.t === 'moves') { if (r.type === 'B') return limpaBem(r.asset); for (const s of db.all('stock')) if (s.move === a.id) db.del('stock', s.id); }
@@ -857,9 +833,7 @@
     bemc(-4, 21, { desc: 'Máquina de lavar', amount: 54900, entity: 3, account: 3, asset_kind: 'Eletrodomésticos', life: 8, place: 2 });
     bemc(-1, 24, { desc: 'Telemóvel', amount: 64900, entity: 3, account: 1, asset_kind: 'Informática', life: 3, place: 2, user: ana });
     ex('bem', { name: 'Carro', kind: 'Veículos', owner: 1, date: ini, cost: 1450000, life: 4, place: 3, user: 1 });
-    ex('compra', { kind: 'consumivel', desc: 'Toner preto', qty: 5, amount: 24500, iva: 4581, entity: 1, account: 1, category: cat('Material de escritório'), date: dia(-2, 14), place: 1 });
-    const it = db.all('items')[0]; db.put('items', { id: it.id, min: 2 });
-    ex('stock', { item: it.id, kind: 'saida', qty: 2, place: 1, date: dia(-1, 10) }); ex('stock', { item: it.id, kind: 'mudar', qty: 1, place: 1, to: 2, date: dia(-1, 15) });
+    ex('compra', { kind: 'despesa', desc: 'Toner preto', amount: 24500, iva: 4581, entity: 1, account: 1, category: cat('Material de escritório'), date: dia(-2, 14) });
     const mais = n => new Date(Date.parse(hoje + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
     const pc = c => db.all('plano').find(x => x.entity === 1 && x.code === c).id;
     ex('manual', { entity: 1, date: mais(-8), desc: 'Acerto do contabilista: juros do empréstimo', linhas: [{ conta: pc('691'), deb: 4250 }, { conta: pc('278'), cre: 4250 }] });
@@ -872,6 +846,6 @@
     return db.dump();
   }
 
-  root.Core = { TABELAS, TIPOS_CONTA, tipoBlue, proporBlue, listaFeriados, feriados, diasFerias, feriasEm, saldoFerias, NATUREZAS, Erro, Repo, lancamentos, recibo, antigo, partesEstado, planoDe, folhasDe, chaves, nomeChave, balancete, extrato, documentos, origem, resolver, rever, impostos, migrar, precisaMigrar, tabela, lerExtrato, lerPlano, balanco, resultado, dividas, pendentes, stock, bem, executar, lerCsv, propor, valor, inicial, demo, fimMes, somaMes };
+  root.Core = { TABELAS, TIPOS_CONTA, tipoBlue, proporBlue, listaFeriados, feriados, diasFerias, feriasEm, saldoFerias, NATUREZAS, Erro, Repo, lancamentos, recibo, antigo, partesEstado, planoDe, folhasDe, chaves, nomeChave, balancete, extrato, documentos, origem, resolver, rever, impostos, migrar, precisaMigrar, tabela, lerExtrato, lerPlano, balanco, resultado, dividas, pendentes, bem, executar, lerCsv, propor, valor, inicial, demo, fimMes, somaMes };
   if (typeof module !== 'undefined') module.exports = root.Core;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
