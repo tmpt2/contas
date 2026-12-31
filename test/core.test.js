@@ -146,6 +146,19 @@ test('consumíveis são despesas normais e os registos antigos ficam guardados',
   ok.equal(m.type, 'D'); ok.equal(C.resultado(db, '2026-01-01', '2026-12-31', 1).exp, g + 10000); ok.equal(velhos(), antes);
   ok.throws(() => ex('stock', { item: 1, kind: 'saida', qty: 1, place: 1, date: '2026-10-08' })); ok.throws(() => ex('apagar', { t: 'items', id: 1 }), /Não se pode/); ok.equal(velhos(), antes); equilibrado(db);
 });
+test('uma despesa pode passar a bem sem perder nada do movimento', () => {
+  const { db, ex } = novo(), H = '2026-12-30', desp = { kind: 'despesa', amount: 123000, iva: 23000, entity: 1, category: cat(db, 'Material de escritório'), date: '2026-10-05' };
+  const m = ex('compra', { ...desp, desc: 'PC', account: 2, party: 'Loja', file: 'f1', note: 'nota' }); db.put('moves', { id: m.id, imp: 'banco:1' });
+  const antes = db.get('moves', m.id), g = C.resultado(db, '2026-01-01', H, 1).exp, div = C.dividas(db, C.balanco(db, H));
+  ex('tornarBem', { id: m.id, name: 'PC novo', asset_kind: 'Informática', life: 0, place: 2, user: 1, warranty: '2029-10-05', serial: 'X1' });
+  const a = db.all('assets')[0], B = C.balanco(db, H); ok.deepEqual(db.get('moves', m.id), { ...antes, type: 'B', asset: a.id, category: null, conta: null });
+  ok.equal(a.name, 'PC novo'); ok.equal(a.owner, 1); ok.equal(a.date, '2026-10-05'); ok.equal(a.serial, 'X1'); ok.equal(C.bem(db, a, H).custo, 100000);
+  ok.equal(g, 100000); ok.equal(C.resultado(db, '2026-01-01', H, 1).exp, 0); ok.equal(B[1].bens, 100000); ok.deepEqual(C.dividas(db, B), div); equilibrado(db);
+  ok.throws(() => ex('tornarBem', { id: m.id }), /Só uma despesa/); ex('vender', { id: a.id, date: '2026-12-01', amount: 50000, account: 1 }); equilibrado(db);
+  /* por pagar continua por pagar; valores errados não deixam nada a meio */
+  const p = ex('compra', { ...desp, desc: 'Mesa', account: null, due: '2027-01-10' }), foto = JSON.stringify(db.dump()); ok.throws(() => ex('tornarBem', { id: p.id, life: 101 }), /vida útil/); ok.equal(JSON.stringify(db.dump()), foto);
+  ex('tornarBem', { id: p.id, life: 5 }); ok.equal(C.pendentes(db).find(x => x.id === p.id).due, '2027-01-10'); ok.equal(C.bem(db, db.all('assets')[1], H).name, 'Mesa'); ok.ok(C.bem(db, db.all('assets')[1], H).amort > 0); equilibrado(db);
+});
 test('uma operação que falha não deixa nada a meio', () => {
   const { db, ex } = novo(), antes = JSON.stringify(db.dump());
   ok.throws(() => ex('base', { t: 'categories', row: { name: 'X', type: 'D' }, ligar: { 1: 99999 } }));

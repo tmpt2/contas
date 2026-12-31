@@ -385,6 +385,11 @@
 
   const ivaDe = (db, a) => { const v = inteiro(a.iva || 0, 'IVA', 0); if (!v || !db.ver('entities', a.entity, 'Entidade').iva) return 0; return v < a.amount ? v : falha('O IVA tem de ser menor do que o valor total.'); };
   const contaDe = (db, a) => { if (!a.conta) return null; const c = db.ver('plano', a.conta, 'Conta do plano'); return c.entity === a.entity ? c.id : falha('A conta do plano é de outra entidade.'); };
+  /* Bem que nasce de uma compra. O custo fica no movimento. */
+  const bemComprado = (db, a, base) => {
+    const life = inteiro(a.life || 0, 'Anos de vida útil', 0); if (life > 100) falha('Anos de vida útil inválidos.');
+    return db.put('assets', { ...base, kind: txt(a.asset_kind) || 'Outros', place: a.place || null, user: a.user || null, life, warranty: dataOpc(a.warranty, 'Fim da garantia'), serial: txt(a.serial), ev: [] });
+  };
   /* Operações. É a única forma de alterar dados, tanto na app como no servidor. */
   const OPS = {
     compra(db, a) {
@@ -394,8 +399,7 @@
       if (a.account) { db.ver('accounts', a.account, 'Conta'); Object.assign(base, { account: a.account, paid: dataOpc(a.paid) || date, due: null }); }
       else Object.assign(base, { account: null, paid: null, due: dataOpc(a.due, 'Data de vencimento') || date });
       if (kind === 'bem') {
-        const as = db.put('assets', { name: desc, kind: txt(a.asset_kind) || 'Outros', owner: a.entity, date, place: a.place || null, user: a.user || null,
-          life: inteiro(a.life || 0, 'Anos de vida útil', 0), warranty: dataOpc(a.warranty, 'Fim da garantia'), serial: txt(a.serial), note: base.note, ev: [] });
+        const as = bemComprado(db, a, { name: desc, owner: a.entity, date, note: base.note });
         return db.put('moves', { ...base, type: 'B', asset: as.id, category: null });
       }
       db.ver('categories', a.category, 'Categoria');
@@ -462,6 +466,12 @@
       if (a.id) { const v = db.ver('assets', a.id, 'Bem'); if (!movBem(db, v.id) && a.cost !== undefined) c.cost = inteiro(a.cost, 'Valor', 0); return db.put('assets', { id: v.id, ...c }); }
       db.ver('entities', a.owner, 'Entidade');
       return db.put('assets', { ...c, owner: a.owner, date: data(a.date), cost: inteiro(a.cost, 'Valor', 0), place: a.place || null, user: a.user || null, ev: [] });
+    },
+    /* Uma despesa que afinal era um bem. O movimento é o mesmo: mantém valor, pagamento, fatura e origem da importação. */
+    tornarBem(db, a) {
+      const m = db.ver('moves', a.id, 'Movimento'); if (m.type !== 'D') falha('Só uma despesa pode passar a bem.');
+      const as = bemComprado(db, a, { name: txt(a.name) || m.desc || falha('Falta preencher: nome do bem.'), owner: m.entity, date: m.date, note: m.note || '' });
+      return db.put('moves', { id: m.id, type: 'B', asset: as.id, category: null, conta: null });
     },
     mover(db, a) {
       const b = db.ver('assets', a.id, 'Bem'), date = data(a.date), ev = b.ev || [], at = bem(db, b, '9999-12-31');
@@ -677,7 +687,7 @@
   };
   /* Tira tudo o que veio do Bluecoins e não foi usado noutro sítio. */
   OPS.desfazerBluecoins = db => {
-    let n = 0; for (const m of db.all('moves')) if (String(m.imp).startsWith('blue:')) { db.del('moves', m.id); n++; }
+    let n = 0; for (const m of db.all('moves')) if (String(m.imp).startsWith('blue:')) { OPS.apagar(db, { t: 'moves', id: m.id }); n++; }
     const M = db.all('moves'), Y = db.all('payroll'), usada = id => M.some(m => m.account === id || m.to === id) || Y.some(p => [p.account, p.to, p.irs_account, p.ss_account, p.tax_account].includes(id)) || db.all('manuais').some(m => m.linhas.some(x => x.din === id));
     let ficaram = 0; for (const c of db.all('accounts')) if (c.blue) usada(c.id) ? ficaram++ : OPS.apagar(db, { t: 'accounts', id: c.id });
     for (const c of db.all('categories')) if (c.blue && !M.some(m => m.category === c.id)) OPS.apagar(db, { t: 'categories', id: c.id });
