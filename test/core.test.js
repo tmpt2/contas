@@ -269,6 +269,36 @@ test('uma entidade nova tem as oito classes do SNC, seja empresa ou pessoal', ()
   const { db, ex } = novo(), cl = e => C.planoDe(db, e).filter(c => c.code.length === 1).map(c => c.code + c.name).join();
   for (const tipo of ['snc', 'pessoal']) for (const plano of ['base', 'so']) { const e = ex('base', { t: 'entities', row: { name: tipo + plano, tipo, plano } }).id; ok.equal(cl(e), cl(1)); ok.equal(cl(e).split(',').filter(x => /^\d/.test(x)).length, 8); }
 });
+test('criar uma conta pela classe do SNC, mesmo numa entidade ainda sem contas', () => {
+  for (const tipo of ['pessoal', 'snc']) {
+    const { db, ex } = novo(), e = ex('base', { t: 'entities', row: { name: 'Nova', tipo, plano: 'nada' } }).id, cod = () => C.planoDe(db, e).map(c => c.code + ' ' + c.name);
+    for (const [k, n] of C.CLASSES) { const c = ex('conta', { entity: e, classe: k, name: 'Conta ' + k }); ok.equal(c.code, k + '1'); ok.equal(C.maeDe(db, e, c.code).name, n); }
+    ok.equal(C.CLASSES.length, 8); ok.equal(cod().length, 16); ok.throws(() => ex('conta', { entity: e, classe: '6', code: '712', name: 'X' }), /começar por 6/);
+    ok.deepEqual(C.contasPara(db, e, 'D').map(c => c.name), ['Conta 6']); ok.deepEqual(C.contasPara(db, e, 'B').map(c => c.name), ['Conta 4']); equilibrado(db);
+    /* um banco ou um código escrito à mão também trazem a sua classe */
+    const f = ex('base', { t: 'entities', row: { name: 'Outra', tipo, plano: 'nada' } }).id, cl = () => C.planoDe(db, f).filter(c => c.code.length === 1).map(c => c.code).join('');
+    ex('base', { t: 'accounts', row: { name: 'Banco', entity: f, tipo: 'dinheiro', opening: 100, opening_date: '2026-01-01' } }); ok.equal(cl(), '15'); ex('conta', { entity: f, classe: '6', code: '621', name: 'Luz' }); ok.equal(cl(), '156');
+    ex('importarPlano', { entity: f, modo: 'juntar', contas: [{ code: '721', name: 'Serviços' }] }); ok.ok(cl().includes('7')); equilibrado(db);
+  }
+});
+test('os bancos ficam na conta certa: nunca dentro de uma criada para outra coisa, e mudam de classe com o tipo', () => {
+  const din = { opening: 100, opening_date: '2026-01-01' };
+  for (const tipo of ['pessoal', 'snc']) for (const plano of ['nada', 'base']) {
+    const { db, ex } = novo(), e = ex('base', { t: 'entities', row: { name: 'Nova', tipo, plano } }).id, conta = a => db.get('plano', [...C.dinheiro(db)].find(x => x[1] === a)[0]), mae = a => C.maeDe(db, e, conta(a).code).name, cria = (name, t) => ex('base', { t: 'accounts', row: { ...din, name, entity: e, tipo: t } }).id;
+    if (plano === 'nada') for (const k of '1122') ex('conta', { entity: e, classe: k, name: 'Outra ' + C.planoDe(db, e).length });
+    const a = cria('Banco', 'dinheiro'), b = cria('Primo', 'pessoa'); ok.ok(!/^Outra/.test(mae(a)) && !/^Outra/.test(mae(b))); ok.equal(conta(a).code[0], '1'); ok.equal(conta(b).code[0], '2'); const c = cria('Banco 2', 'dinheiro'); ok.equal(mae(c), mae(a));
+    ex('movimento', { type: 'D', date: '2026-05-01', entity: e, account: a, conta: ex('conta', { entity: e, classe: '6', name: 'Gasto novo' }).id, desc: 'x', amount: 30 }); const B = JSON.stringify(C.balanco(db, '2026-12-30')[e].total), id = conta(a).id;
+    ex('conta', { id, entity: e, name: 'Banco', code: conta(a).code, din: { ...din, tipo: 'pessoa' } }); ok.equal(conta(a).id, id); ok.equal(mae(a), mae(b));
+    ex('base', { t: 'accounts', row: { ...din, id: a, name: 'Banco', entity: e, tipo: 'dinheiro' } }); ok.equal(conta(a).id, id); ok.equal(mae(a), mae(c)); ok.equal(JSON.stringify(C.balanco(db, '2026-12-30')[e].total), B); equilibrado(db); ok.deepEqual(C.balancete(db, e, '2026-01-01', '2026-12-31').fora, []);
+  }
+});
+test('o modelo CSV aceita as categorias do SNC, e as listas antigas só com o tipo', () => {
+  const { db, ex } = novo(), e = ex('base', { t: 'entities', row: { name: 'Nova', tipo: 'pessoal', plano: 'nada' } }).id, le = t => C.lerContas(C.tabela(t), '2026-12-30'), cab = 'Categoria;Tipo;Nome;Dentro de;Código;Saldo inicial\n', P = n => C.planoDe(db, e).find(c => c.name === n);
+  const L = le(cab + '6 - Gastos;;Luz\n6;;Ração;Animais\nrendimentos;;Aulas\n4;;Bicicleta\n5 - Capital;;Poupado\n3;;Loja\n8;;Apuramento\n1;;Vales\n1;Banco;Conta;;;10\n2;Pessoa;Primo'); ex('contasCsv', { entity: e, contas: L });
+  for (const [n, k] of Object.entries({ Luz: 6, Ração: 6, Aulas: 7, Bicicleta: 4, Poupado: 5, Loja: 3, Apuramento: 8, Vales: 1, Conta: 1, Primo: 2 })) ok.equal(P(n).code[0], String(k), n); ok.equal(C.maeDe(db, e, P('Ração').code).name, 'Animais'); ok.equal(C.maeDe(db, e, P('Conta').code).name, 'Contas bancárias');
+  ok.equal(C.balanco(db, '2026-12-30')[e].din, 1000); equilibrado(db); ok.equal(ex('contasCsv', { entity: e, contas: L }).n, 0);
+  for (const [t, re] of [['9;;A', /Linha 2.*categoria/], [';;A', /Linha 2.*falta a categoria/], ['6;Banco;A', /Linha 2.*categoria 1/], ['1;;A;;;10', /saldo inicial/]]) ok.throws(() => le(cab + t), re);
+});
 test('uma operação que falha não deixa nada a meio', () => {
   const { db, ex } = novo(), antes = JSON.stringify(db.dump());
   ok.throws(() => ex('conta', { entity: 1, code: '5111', name: 'X', din: { tipo: 'dinheiro', opening: 0, opening_date: 'x' } })); ok.throws(() => ex('base', { t: 'categories', row: { name: 'X', type: 'D' } }));
