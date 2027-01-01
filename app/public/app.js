@@ -87,9 +87,25 @@ function mudaIva(f, o) { const tem = !!g('entities', N(o.entity)).iva; $$('.so-i
 const segEnt = (n, s, leg) => seg(n, E().map(e => [e.id, e.name, e.id]), s, leg);
 const fich = (n = 'file') => campo('Fatura (fotografia ou PDF)', inp(n, '', 'type="file" accept="image/*,application/pdf"'));
 
+/* Setinha para trás: 'ecras' guarda os ecrãs por onde se passou; 'janelas' as janelas abertas a partir de outra. */
+const ecras = [], janelas = []; let janela = null, nAbrir = 0;
+const DO_ECRA = ['vista', 'ent', 'conta', 'cab', 'hab', 'q', 'tipo', 'local', 'nmov', 'mes', 'ano', 'm1', 'm2', 'modo', 'sem', 'soman'], ecra = () => ({ ...Object.fromEntries(DO_ECRA.map(k => [k, S[k]])), y: scrollY });
+const qual = x => [x.vista, x.vista === 'movs' && x.conta, x.vista === 'contab' && x.cab, x.vista === 'horas' && x.hab].join('|');
+const seta = (a, L) => h`<button type="button" class="ic volta" data-a="${a}" aria-label="Voltar atrás" title="Voltar atrás" ${cru(L.length ? '' : 'hidden')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5m7-7-7 7 7 7"/></svg></button>`;
+const setas = () => { for (const [a, L] of [['volta', ecras], ['voltaj', janelas]]) $$(`[data-a="${a}"]`).forEach(b => b.hidden = !L.length); };
+/* Corre uma ação e lembra-se de onde se vinha. */
+async function navega(a, x) {
+  if (a === 'volta' || a === 'voltaj') { await A[a](); return setas(); }
+  const antes = ecra(), aberta = folha.open, n = nAbrir; if (!aberta) { janelas.length = 0; janela = null; }
+  try { await A[a](...x); } finally {
+    if (qual(antes) !== qual(S)) { ecras.push(antes); if (ecras.length > 50) ecras.shift(); }
+    if (!folha.open) { janelas.length = 0; janela = null; } else if (n !== nAbrir) { if (aberta && janela) janelas.push(janela); janela = [a, x]; }
+    setas();
+  }
+}
 const folha = $('#folha'); let aoEnviar = null, aoMudar = null;
 function abrir(titulo, corpo) {
-  folha.innerHTML = h`<div class="folha-c"><h2 id="folha-t">${titulo}</h2><button class="ic" data-a="fechar" aria-label="Fechar">×</button></div>${corpo}`; aoEnviar = aoMudar = null;
+  folha.innerHTML = h`<div class="folha-c">${seta('voltaj', janelas)}<h2 id="folha-t">${titulo}</h2><button class="ic" data-a="fechar" aria-label="Fechar">×</button></div>${corpo}`; aoEnviar = aoMudar = null; nAbrir++;
   if (!folha.open) folha.showModal(); folha.scrollTop = 0;
 }
 function formulario(titulo, corpo, fn, { botao = 'Guardar', extra = '', muda, doc } = {}) {
@@ -531,12 +547,14 @@ function desenhar() {
   const semTudo = S.vista === 'contab';
   const bt = ([k, l], c = '') => h`<button data-a="ir:${k}" class="${c}" ${cru(S.vista === k ? 'aria-current="page"' : '')}>${ico(k)}${l}${k === 'pag' && atraso ? h`<i aria-label="${atraso} em atraso">${atraso}</i>` : ''}</button>`;
   $('#app').innerHTML = h`<div class="quadro"><nav aria-label="Principal"><b>Contas</b><button class="mais so-pc" data-a="novo">${ico('mais')}Registar</button>${bt(MENU[0])}${bt(MENU[1])}<button class="mais so-tel" data-a="novo" aria-label="Registar">${ico('mais')}</button>${bt(MENU[2])}${MENU.slice(3).map(m => bt(m, 'so-pc'))}<button class="so-tel" data-a="outros" ${cru(MENU.findIndex(m => m[0] === S.vista) > 2 ? 'aria-current="page"' : '')}>${ico('outros')}Mais</button></nav>
-    <main>${DEMO ? h`<p class="demo">Demonstração com dados fictícios. Nada do que escreves aqui é gravado.</p>` : ''}<div class="topo"><h1>${MENU.find(m => m[0] === S.vista)[1]}</h1>${['imp', 'def', 'horas'].includes(S.vista) ? '' : h`<div class="seg" role="group" aria-label="Entidade">${semTudo ? '' : h`<button data-a="ent:*" aria-pressed="${S.ent === '*'}">Tudo</button>`}${E().map(e => h`<button data-a="ent:${e.id}" aria-pressed="${(semTudo ? entC() : S.ent) === e.id}">${pt(e.id)}${e.name}</button>`)}</div>`}</div>${V[S.vista]()}</main></div>`; if ($('#h-tot')) totais();
+    <main>${DEMO ? h`<p class="demo">Demonstração com dados fictícios. Nada do que escreves aqui é gravado.</p>` : ''}<div class="topo"><div class="tit">${seta('volta', ecras)}<h1>${MENU.find(m => m[0] === S.vista)[1]}</h1></div>${['imp', 'def', 'horas'].includes(S.vista) ? '' : h`<div class="seg" role="group" aria-label="Entidade">${semTudo ? '' : h`<button data-a="ent:*" aria-pressed="${S.ent === '*'}">Tudo</button>`}${E().map(e => h`<button data-a="ent:${e.id}" aria-pressed="${(semTudo ? entC() : S.ent) === e.id}">${pt(e.id)}${e.name}</button>`)}</div>`}</div>${V[S.vista]()}</main></div>`; if ($('#h-tot')) totais();
   if (foco && $('#' + CSS.escape(foco))) { const f = $('#' + CSS.escape(foco)); f.focus({ preventScroll: true }); if (pos !== null) f.setSelectionRange(pos, pos); } scrollTo(0, y);
 }
 const ir = v => { S.vista = v; S.nmov = 200; S.q = ''; S.conta = null; if (folha.open) fechar(); desenhar(); scrollTo(0, 0); };
 
 const A = {
+  volta: () => { const x = ecras.pop(); if (!x) return; const { y, ...e } = x; Object.assign(S, e); if (folha.open) fechar(); desenhar(); scrollTo(0, y); },
+  voltaj: () => { janela = janelas.pop(); if (janela) return A[janela[0]](...janela[1]); },
   ir, fechar, comprei, bem: i => verBem(+i), tornarbem: i => tornarBem(+i), tornarvenda: i => tornarVenda(+i), mover: i => mover(+i), vender: i => vender(+i), editabem: i => editaBem(N(i)), base: (t, i) => base(t, N(i)),
   salario: i => salario(N(i)), novosal: i => salario(null, +i), recebi: () => movimento('R'), passei: () => transferencia(),
   mov: i => { const m = g('moves', +i); movimento(m.type, m); }, ent: e => { S.ent = e === '*' ? '*' : +e; desenhar(); if (S.vista === 'painel') scrollTo(0, 0); }, mes: n => { S.mes = Core.somaMes(S.mes, +n); S.q = ''; desenhar(); },
@@ -581,7 +599,7 @@ const A = {
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([tx], { type: R ? 'text/csv' : 'application/json' })); a.download = `contas-${n}-${H}.${R ? 'csv' : 'json'}`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   },
 };
-document.addEventListener('click', async ev => { const b = ev.target.closest('[data-a]'); if (!b || b.disabled) return; const [a, ...x] = b.dataset.a.split(':'); if (!Object.hasOwn(A, a)) return; if (a === 'tiralinha') { b.closest('.ml').remove(); return aoMudar($('form', folha)); } b.disabled = true; try { await A[a](...x); } catch (e) { const p = $('.erro', folha); folha.open && p ? p.textContent = e.message : aviso(e.message); } finally { b.disabled = false; } });
+document.addEventListener('click', async ev => { const b = ev.target.closest('[data-a]'); if (!b || b.disabled) return; const [a, ...x] = b.dataset.a.split(':'); if (!Object.hasOwn(A, a)) return; if (a === 'tiralinha') { b.closest('.ml').remove(); return aoMudar($('form', folha)); } b.disabled = true; try { await navega(a, x); } catch (e) { const p = $('.erro', folha); folha.open && p ? p.textContent = e.message : aviso(e.message); } finally { b.disabled = false; } });
 document.addEventListener('keydown', ev => { const t = ev.target; if (!t.dataset?.h || !['Enter', 'ArrowDown', 'ArrowUp'].includes(ev.key)) return; ev.preventDefault(); const n = $(`#${t.dataset.k}-${soma(t.dataset.h, (ev.key === 'ArrowUp' ? -1 : 1) * (S.modo === 'mes' && ev.key !== 'Enter' ? 7 : 1))}`); if (n) { n.focus(); n.select(); } else t.blur(); });
 let tq; document.addEventListener('input', ev => { if (ev.target.id === 'q') { S.q = ev.target.value; S.nmov = 200; clearTimeout(tq); tq = setTimeout(desenhar, 180); } });
 const receber = (t, conta) => propoe(Core.lerCsv(t), conta);
