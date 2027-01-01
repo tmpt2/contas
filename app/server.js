@@ -38,8 +38,9 @@ const gravar = mud => {
 const dados = {};
 for (const r of sql.prepare('SELECT t,j FROM linhas ORDER BY t,id').all()) (dados[r.t] ||= []).push(JSON.parse(r.j));
 let db = new Core.Repo(dados), versao = Date.now();
-if (!db.all('entities').length) {
-  const base = process.env.DEMO === '1' ? Core.demo(hoje()) : Core.inicial(hoje());
+/* A app começa vazia: as entidades criam-se no ecrã. */
+if (process.env.DEMO === '1' && !db.all('entities').length) {
+  const base = Core.demo(hoje());
   gravar(Object.entries(base).flatMap(([t, rs]) => rs.map(row => ({ t, id: row.id, row })))); db = new Core.Repo(base);
 }
 

@@ -1,5 +1,5 @@
 const test = require('node:test'), ok = require('node:assert/strict'), C = require('../app/public/core.js');
-const novo = () => { const db = new C.Repo(C.inicial('2026-12-30')); return { db, ex: (o, a) => C.executar(db, o, a).r }; };
+const novo = () => { const db = new C.Repo(C.exemplo('2026-12-30')); return { db, ex: (o, a) => C.executar(db, o, a).r }; };
 const ct = (db, code, e = 1) => db.all('plano').find(c => c.entity === e && c.code === String(code))?.id;
 const migrado = V => { const db = new C.Repo(structuredClone(V.dados)); db.transacao(() => C.migrar(db)); return { db, ex: (o, a) => C.executar(db, o, a).r }; };
 const equilibrado = db => { const s = {}; for (const x of C.lancamentos(db)) { const k = x.src + '/' + x.e; s[k] = (s[k] || 0) + x.v; } for (const k in s) ok.equal(s[k], 0, k); };
@@ -212,11 +212,41 @@ test('dados da versão 4: cada movimento e cada bem fica na conta em que já est
 test('dados da primeira versão também ficam só com contas', () => {
   const { db } = migrado(require('./v1-dados.json')); for (const m of db.all('moves')) if ('DR'.includes(m.type)) ok.equal(db.get('plano', m.conta).entity, m.entity); for (const a of db.all('assets')) ok.equal(db.get('plano', a.conta).entity, a.owner); ok.equal(C.dinheiro(db).size, db.all('accounts').length);
 });
-test('apagar tudo só com confirmação, e a app fica como no primeiro dia', () => {
+test('apagar tudo só com confirmação, e a app fica vazia, sem entidades', () => {
   const db = new C.Repo(C.demo('2026-12-30')), ex = (o, a) => C.executar(db, o, a).r, antes = JSON.stringify(db.dump());
-  for (const a of [{}, { confirma: 'apagar', hoje: '2026-12-30' }, { confirma: 'APAGAR', hoje: 'x' }]) ok.throws(() => ex('apagarTudo', a)); ok.equal(JSON.stringify(db.dump()), antes);
-  ex('apagarTudo', { confirma: 'APAGAR', hoje: '2026-12-30' }); ok.deepEqual(db.dump(), C.inicial('2026-12-30')); ok.equal(C.precisaMigrar(db), false);
-  ex('movimento', { type: 'D', date: '2026-12-30', entity: 3, account: 3, conta: ct(db, 621, 3), desc: 'x', amount: 100 }); equilibrado(db);
+  for (const a of [{}, { confirma: 'apagar' }]) ok.throws(() => ex('apagarTudo', a)); ok.equal(JSON.stringify(db.dump()), antes);
+  ex('apagarTudo', { confirma: 'APAGAR' }); for (const t of C.TABELAS) ok.equal(db.all(t).length, 0, t); ok.equal(C.precisaMigrar(db), false);
+  const e = ex('base', { t: 'entities', row: { name: 'Casa', tipo: 'pessoal' } }), b = ex('base', { t: 'accounts', row: { name: 'Banco', entity: e.id, tipo: 'dinheiro', opening: 5000, opening_date: '2026-01-01' } });
+  ex('movimento', { type: 'D', date: '2026-12-30', entity: e.id, account: b.id, conta: ct(db, 621, e.id), desc: 'x', amount: 100 }); equilibrado(db); ok.equal(C.balanco(db, '2026-12-30')[e.id].din, 4900);
+});
+test('criar entidades a qualquer momento: plano próprio, dívidas com as outras e apagar só se estiver vazia', () => {
+  const { db, ex } = novo(), cria = (name, tipo, plano) => ex('base', { t: 'entities', row: { name, tipo, plano } }), antes = JSON.stringify(C.balanco(db, '2026-12-30')[1]);
+  const loja = cria('Loja', 'snc'), avo = cria('Avó', 'pessoal', 'so'); ok.equal(loja.id, 4); ok.equal(loja.iva, true); ok.equal(avo.numeros, false); ok.equal(JSON.stringify(C.balanco(db, '2026-12-30')[1]).replace(/"ic":\{[^}]*\}/, ''), antes.replace(/"ic":\{[^}]*\}/, ''));
+  ok.throws(() => cria('loja', 'snc'), /Já existe/); ok.throws(() => cria('X'), /empresa ou pessoal/); ok.ok(C.planoDe(db, avo.id).length < 45); ok.ok(!ct(db, 621, avo.id));
+  for (const e of db.all('entities')) for (const x of db.all('entities')) if (x.id !== e.id) ok.equal(db.all('mapa').filter(m => m.entity === e.id && m.key === 'ic:' + x.id).length, 1);
+  const b = ex('base', { t: 'accounts', row: { name: 'Banco da loja', entity: 4, tipo: 'dinheiro', opening: 0, opening_date: '2026-01-01' } });
+  ex('compra', { kind: 'bem', desc: 'Balcão', conta: ct(db, 435, 4), amount: 12300, iva: 2300, entity: 4, account: 2, date: '2026-10-05', life: 5 }); ex('movimento', { type: 'D', date: '2026-10-06', entity: 5, account: b.id, conta: ct(db, 682, 5), desc: 'Óculos', amount: 9000 });
+  equilibrado(db); ok.deepEqual(C.dividas(db, C.balanco(db, '2026-12-30')).map(d => [d.de, d.a, d.valor]).sort(), [[4, 2, 12300], [5, 4, 9000]]);
+  for (const e of db.all('entities')) { const r = C.balancete(db, e.id, '2026-01-01', '2026-12-31'); ok.deepEqual(r.fora, []); ok.equal(r.total.saldo, 0); }
+  ok.throws(() => ex('apagar', { t: 'entities', id: 4 }), /já tem registos/); const t = cria('Teste', 'pessoal'); ex('apagar', { t: 'entities', id: t.id });
+  ok.ok(!db.get('entities', t.id)); ok.ok(!db.all('plano').some(c => c.entity === t.id) && !db.all('mapa').some(m => m.entity === t.id || m.key === 'ic:' + t.id)); equilibrado(db);
+});
+test('contas a partir do modelo CSV: bancos com saldo, gastos dentro de outros, sem repetir', () => {
+  const { db, ex } = novo(), le = t => C.lerContas(C.tabela(t), '2026-12-30'), cab = 'Tipo;Nome;Dentro de;Código;Saldo inicial;Data do saldo\n', M = C.lerContas(C.tabela('\ufeff' + C.MODELO.map(l => l.join(';')).join('\r\n')), '2026-12-30');
+  ok.equal(M.length, C.MODELO.length - 1); ok.deepEqual(ex('contasCsv', { entity: 3, contas: M }), { n: M.length, existiam: 0 }); ok.deepEqual(ex('contasCsv', { entity: 3, contas: M }), { n: 0, existiam: M.length });
+  const P = n => db.all('plano').find(c => c.entity === 3 && c.name === n); ok.equal(C.maeDe(db, 3, P('Veterinário').code).name, 'Animais'); ok.equal(P('Animais').code[0], '6'); ok.equal(P('Explicações').code[0], '7'); ok.equal(P('Bicicletas').code[0], '3');
+  const B = C.balanco(db, '2026-12-30')[3]; ok.equal(B.din, 129000); equilibrado(db); ok.ok(C.contasPara(db, 3, 'D').some(c => c.name === 'Ração'));
+  /* a conta de cima pode vir depois, ou nem vir; e uma com movimentos abre espaço sem os perder */
+  ex('movimento', { type: 'D', date: '2026-12-01', entity: 3, account: 3, conta: ct(db, 621, 3), desc: 'x', amount: 500 });
+  ok.equal(ex('contasCsv', { entity: 3, contas: le(cab + 'Despesa;Talho;Supermercado\nGasto;Natação;Desporto\nGasto;Judo;Clube\nGasto;Clube;Desporto\n;;;\n') }).n, 4); ok.equal(C.maeDe(db, 3, P('Clube').code).name, 'Desporto'); ok.equal(C.maeDe(db, 3, P('Judo').code).name, 'Clube');
+  ok.equal(db.get('plano', db.all('moves').at(-1).conta).name, 'Supermercado (geral)'); equilibrado(db);
+  ok.ok(ex('contasCsv', { entity: 1, contas: le(cab + 'Gasto;Formação;;6289\nBem;Drones') }).n === 2 && ct(db, 6289)); ok.equal(C.maeDe(db, 1, db.all('plano').find(c => c.name === 'Drones').code).code, '43');
+  const antes = JSON.stringify(db.dump()); for (const [t, re] of [['Gasto;A;B\nGasto;B;A', /Linha 2.*dentro de si/], ['Gasto;Bom\nGasto;Mau;;7123', /Linha 3.*começar por 6/]]) ok.throws(() => ex('contasCsv', { entity: 3, contas: le(cab + t) }), re); ok.equal(JSON.stringify(db.dump()), antes);
+  for (const [t, re] of [['Coisa;A', /Linha 2.*tipo/], ['Gasto;', /Linha 2.*nome/], ['Gasto;A;;;10', /saldo inicial/], ['Banco;A;;;dez', /não é um valor/], ['Banco;A;;;1;ontem', /data/]]) ok.throws(() => le(cab + t), re); ok.equal(le('621 Supermercado'), null);
+});
+test('a versão 6 diz que plano tem cada entidade, sem mudar mais nada', () => {
+  const { db } = novo(), d = db.dump(); for (const e of d.entities) { delete e.tipo; e.v = 5; } const a = structuredClone(d), x = new C.Repo(d); ok.ok(C.precisaMigrar(x)); x.transacao(() => C.migrar(x)); const b = x.dump();
+  ok.deepEqual(b.entities.map(e => e.tipo), ['snc', 'pessoal', 'pessoal']); delete a.entities; delete b.entities; ok.deepEqual(b, a);
 });
 test('uma operação que falha não deixa nada a meio', () => {
   const { db, ex } = novo(), antes = JSON.stringify(db.dump());

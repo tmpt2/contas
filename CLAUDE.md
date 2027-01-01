@@ -1,6 +1,6 @@
 # Contas
 
-App web privada para as contas de três entidades: a empresa, o dono ("Eu") e a família. Corre num contentor no Unraid do dono. É uma réplica para controlo: a contabilidade oficial e a faturação são do contabilista. Escreve tudo em português de Portugal: código, ecrãs, mensagens e commits.
+App web privada para as contas de várias entidades: a empresa, o dono e a família. As entidades criam-se no ecrã e a app começa vazia. Corre num contentor no Unraid do dono. É uma réplica para controlo: a contabilidade oficial e a faturação são do contabilista. Escreve tudo em português de Portugal: código, ecrãs, mensagens e commits.
 
 Usam-na duas pessoas. A mulher regista o dia a dia, por isso os formulários têm de ser curtos e sem termos contabilísticos. O dono é consultor SAP e quer ver débitos, créditos e contas.
 
@@ -16,7 +16,7 @@ Usam-na duas pessoas. A mulher regista o dia a dia, por isso os formulários tê
 
 ## Contas
 
-Só há uma lista: o plano de contas de cada entidade (`plano`). Uma despesa, um rendimento ou um bem guarda o `id` da sua conta em `conta`. Um banco é uma conta do plano com um registo em `accounts` (tipo e saldo inicial), sempre um para um: `proprias()` garante isso. O `mapa` só diz de que conta é cada banco (`din:`) e onde caem os lançamentos automáticos. Quem altera o plano acaba em `arruma()`, para nada ficar sem conta. No ecrã, usa sempre `rot()`: mostra o número só nas entidades com `numeros`. `categories`, `tipos`, `items` e `stock` são registos antigos, que só se guardam.
+Só há uma lista: o plano de contas de cada entidade (`plano`). Uma despesa, um rendimento ou um bem guarda o `id` da sua conta em `conta`. Um banco é uma conta do plano com um registo em `accounts` (tipo e saldo inicial), sempre um para um: `proprias()` garante isso. O `mapa` só diz de que conta é cada banco (`din:`) e onde caem os lançamentos automáticos. Quem altera o plano acaba em `arruma()`, para nada ficar sem conta. Cada entidade tem um `tipo` de plano, `snc` ou `pessoal`: pergunta-o com `snc(db, e)`, nunca pelo `id`. `exemplo()` cria três entidades para a demonstração e para os testes. No ecrã, usa sempre `rot()`: mostra o número só nas entidades com `numeros`. `categories`, `tipos`, `items` e `stock` são registos antigos, que só se guardam.
 
 ## Regras
 
