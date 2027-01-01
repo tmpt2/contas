@@ -63,6 +63,7 @@ input:not([type=checkbox],[type=radio]),select,textarea{width:100%;min-height:48
 textarea{padding:10px 12px;min-height:72px}input[type=file]{padding:9px 10px}input[type=checkbox]{width:22px;height:22px;accent-color:var(--e1);flex:none}
 input:focus,select:focus,textarea:focus{border-color:var(--ink);outline:2px solid var(--ink);outline-offset:-1px}
 dialog{border:0;padding:0;background:var(--bg);color:var(--ink);width:min(560px,100vw);max-height:92vh;border-radius:18px;box-shadow:0 20px 70px #0007}dialog::backdrop{background:#0008}
+.volta{display:grid;place-items:center}.volta[hidden]{display:none}.volta svg{width:24px;height:24px}.tit{display:flex;align-items:center;gap:4px}.tit .volta,.folha-c .volta{margin-left:-10px}.folha-c h2{flex:1}
 .folha-c{position:sticky;top:0;background:var(--bg);display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 12px 10px 22px;z-index:2}
 form.f{padding:4px 22px 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}form.f>*{grid-column:1/-1}form.f>.m{grid-column:auto}
 .c{display:grid;gap:5px;align-content:start;font-weight:650;font-size:15px;border:0;margin:0;padding:0}.c>legend{padding:0 0 5px}.c input,.c select,.c textarea{font-weight:500}.ck{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:600}
