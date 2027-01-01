@@ -24,6 +24,9 @@ test('servidor de ponta a ponta', { timeout: 60000 }, async t => {
   ok.ok(!fs.readdirSync(DIR + '/backups').some(f => /antes-de/.test(f)));
   await desce(); process.env.VERSAO = '7'; await sobe(); ok.match(log, /local -> 7/); ok.equal(fs.readdirSync(DIR + '/backups').filter(f => /antes-de/.test(f)).length, 1); await desce(); await sobe(); ok.ok(!/->/.test(log)); if (process.getuid() === 0) ok.equal(fs.statSync(DIR + '/contas.db').uid, 99);
   const d = (await api('GET', 'dados')).j; ok.equal(d.app, '7'); ok.equal(d.dados.assets[0].name, 'PC'); ok.equal(d.dados.moves.length, 1); ok.ok(d.copia); ok.ok(!/instalação/.test(log));
+  const copias = () => fs.readdirSync(DIR + '/backups').filter(f => f.startsWith('antes-de-apagar-tudo-')); ok.equal((await api('POST', 'op', { op: 'apagarTudo', args: { hoje: '2026-12-30' } })).c, 400); ok.equal(copias().length, 0); ok.equal((await api('GET', 'dados')).j.dados.moves.length, 1);
+  ok.equal((await api('POST', 'op', { op: 'apagarTudo', args: { confirma: 'APAGAR', hoje: '2026-12-30' } })).c, 200); const S = require('node:sqlite'), L = f => { const b = new S.DatabaseSync(f, { readOnly: true }), n = b.prepare("SELECT count(*) n FROM linhas WHERE t='moves'").get().n; b.close(); return n; }; ok.equal(copias().length, 1); ok.equal(L(DIR + '/backups/' + copias()[0]), 1);
+  await desce(); await sobe(); const z = (await api('GET', 'dados')).j; ok.equal(z.dados.moves.length, 0); ok.equal(z.dados.entities.length, 3); ok.equal(z.users.length, 2);
   const minha = ck; ck = ''; ok.equal((await api('GET', 'dados')).c, 401); ok.equal((await api('POST', 'entrar', { nome: 'rui', senha: 'outra-palavra' })).c, 200);
   ck = ''; for (let k = 0; k < 8; k++) ok.equal((await api('POST', 'entrar', { nome: 'Ana', senha: 'errada' })).c, 401);
   ok.equal((await api('POST', 'entrar', { nome: 'Ana', senha: 'palavra-longa' })).c, 429);

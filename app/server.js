@@ -125,6 +125,7 @@ async function tratar(req, res) {
     case 'POST /api/bluecoins': return envia(200, lerBluecoins(await corpo(req, 60e6), DATA));
     case 'POST /api/op': { const a = await json(req, 60e6);
       if (a.op === 'bluecoins') sql.prepare('VACUUM INTO ?').run(path.join(BACK, `antes-do-bluecoins-${Date.now()}.db`));
+      if (a.op === 'apagarTudo' && a.args?.confirma === 'APAGAR') sql.prepare('VACUUM INTO ?').run(path.join(BACK, `antes-de-apagar-tudo-${Date.now()}.db`));
       const r = Core.executar(db, a.op, a.args, gravar); versao++; return envia(200, { ...r, versao }); }
     case 'POST /api/sair': sql.prepare('DELETE FROM sessions WHERE h=?').run(eu.h); return envia(200, { ok: true }, cookie('', 0));
     case 'POST /api/ficheiro': {

@@ -804,6 +804,12 @@
     const U = emUso(db), B = dinheiro(db); for (const c of db.all('plano').sort((a, b) => b.code.length - a.code.length)) if (c.blue && !U.has(c.id) && !B.has(c.id) && eFolha(db, c)) db.del('plano', c.id);
     return { n, ficaram };
   };
+  /* Volta ao primeiro dia: apaga todos os registos e deixa as entidades e os planos de origem. O servidor guarda uma cópia antes. */
+  OPS.apagarTudo = (db, a) => {
+    if (a.confirma !== 'APAGAR') falha('Para apagar tudo, escreve APAGAR.'); const novo = inicial(data(a.hoje)); let n = 0;
+    for (const t of TABELAS) { for (const r of db.all(t)) { db.del(t, r.id); n++; } for (const r of novo[t]) db.put(t, r); }
+    return { n };
+  };
   function executar(db, op, args, gravar) {
     if (!Object.hasOwn(OPS, op)) falha('Operação desconhecida.');
     return db.transacao(() => OPS[op](db, args || {}), gravar);

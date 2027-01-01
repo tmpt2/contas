@@ -212,6 +212,12 @@ test('dados da versão 4: cada movimento e cada bem fica na conta em que já est
 test('dados da primeira versão também ficam só com contas', () => {
   const { db } = migrado(require('./v1-dados.json')); for (const m of db.all('moves')) if ('DR'.includes(m.type)) ok.equal(db.get('plano', m.conta).entity, m.entity); for (const a of db.all('assets')) ok.equal(db.get('plano', a.conta).entity, a.owner); ok.equal(C.dinheiro(db).size, db.all('accounts').length);
 });
+test('apagar tudo só com confirmação, e a app fica como no primeiro dia', () => {
+  const db = new C.Repo(C.demo('2026-12-30')), ex = (o, a) => C.executar(db, o, a).r, antes = JSON.stringify(db.dump());
+  for (const a of [{}, { confirma: 'apagar', hoje: '2026-12-30' }, { confirma: 'APAGAR', hoje: 'x' }]) ok.throws(() => ex('apagarTudo', a)); ok.equal(JSON.stringify(db.dump()), antes);
+  ex('apagarTudo', { confirma: 'APAGAR', hoje: '2026-12-30' }); ok.deepEqual(db.dump(), C.inicial('2026-12-30')); ok.equal(C.precisaMigrar(db), false);
+  ex('movimento', { type: 'D', date: '2026-12-30', entity: 3, account: 3, conta: ct(db, 621, 3), desc: 'x', amount: 100 }); equilibrado(db);
+});
 test('uma operação que falha não deixa nada a meio', () => {
   const { db, ex } = novo(), antes = JSON.stringify(db.dump());
   ok.throws(() => ex('conta', { entity: 1, code: '5111', name: 'X', din: { tipo: 'dinheiro', opening: 0, opening_date: 'x' } })); ok.throws(() => ex('base', { t: 'categories', row: { name: 'X', type: 'D' } }));

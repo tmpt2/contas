@@ -49,6 +49,8 @@ Aponta o teu proxy (Nginx Proxy Manager, SWAG ou Cloudflare Tunnel) para `http:/
 
 Para repor: para o contentor, apaga `contas.db-wal` e `contas.db-shm`, substitui `contas.db` pela cópia do dia e volta a arrancar.
 
+Em Definições, "Apagar todos os dados" volta ao primeiro dia. Pede que escrevas APAGAR e guarda antes uma cópia em `data/backups/antes-de-apagar-tudo-....db`. Os acessos e os ficheiros das faturas ficam.
+
 ## Vir do Bluecoins
 
 1. No Bluecoins, faz uma cópia de segurança e guarda o ficheiro `.fydb`.
