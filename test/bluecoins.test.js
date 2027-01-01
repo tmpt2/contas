@@ -16,7 +16,7 @@ function backup(mais = []) {
   i.run(++id, 3e6, '2024-02-08', 5, 3, A(2), '', 777, 6); for (const [fn, ...a] of mais) ({ t, tr })[fn](...a);
   b.close(); return fs.readFileSync(f);
 }
-const novo = () => new C.Repo(C.inicial(HOJE)), args = (db, j) => ({ entity: 2, contas: C.proporBlue(db, 2, j.contas, HOJE), cats: j.cats, movs: j.movs });
+const novo = () => new C.Repo(C.exemplo(HOJE)), args = (db, j) => ({ entity: 2, contas: C.proporBlue(db, 2, j.contas, HOJE), cats: j.cats, movs: j.movs });
 const equilibrado = db => { const s = {}; for (const x of C.lancamentos(db)) { const k = x.src + '/' + x.e; s[k] = (s[k] || 0) + x.v; } for (const k in s) ok.equal(s[k], 0, k); };
 
 test('lê o backup: apagados, futuros, meias transferências e categorias', () => {
@@ -31,15 +31,27 @@ test('importa com saldos iguais, tipos de conta e dívida entre entidades', () =
   ok.equal(B[2].din, s('Banco Azul') + s('Caixa')); ok.equal(B[2].inv, 30000); ok.equal(B[2].bens, 40000); ok.equal(B[2].pessoas, 6000); ok.deepEqual(C.dividas(db, B), [{ de: 1, a: 2, valor: 70000 }]);
   ok.equal(B[2].total, j.contas.reduce((t, c) => t + c.saldo, 0)); ok.equal(B[1].total, -70000);
   const b = C.balancete(db, 2, '2024-01-01', '2024-12-31'); ok.equal(b.total.saldo, 0); ok.deepEqual(b.fora, []); ok.deepEqual(C.balancete(db, 1, '2024-01-01', '2024-12-31').fora, []);
-  const conta = n => db.get('plano', db.all('moves').find(m => m.cat === n).conta).name; ok.equal(conta('Carro: Combustível'), 'Carro e transportes'); ok.equal(conta('Trabalho: Salário'), 'Salários'); ok.equal(db.all('categories').length, 0);
+  const conta = n => db.get('plano', db.all('moves').find(m => m.cat === n).conta).name; ok.equal(conta('Carro: Combustível'), 'Combustível'); ok.equal(conta('Trabalho: Salário'), 'Salário'); ok.equal(conta('Transportes'), 'Transportes'); const de = n => C.maeDe(db, 2, db.all('plano').find(c => c.entity === 2 && c.name === n).code).name; ok.equal(de('Combustível'), 'Carro'); ok.equal(de('Salário'), 'Trabalho'); ok.equal(de('Transportes'), 'Gastos'); ok.equal(db.all('categories').length, 0);
   const D = C.resultado(db, '2026-12-01', '2026-12-31', 2); ok.equal(D.exp, 5726); ok.equal(D.inc, 500);
+});
+test('numa app vazia, as contas ficam com o desenho do Bluecoins, mesmo com muitas categorias', () => {
+  const db = new C.Repo({}), ex = (o, a) => C.executar(db, o, a).r, e = ex('base', { t: 'entities', row: { name: 'Casa', tipo: 'pessoal', plano: 'so' } }).id, cats = [], movs = []; let id = 0;
+  for (let i = 1; i <= 60; i++) for (const filha of ['', 'Um', 'Dois', 'Três'].slice(0, i % 2 ? 1 : 4)) { const mae = 'Grupo ' + i; cats.push({ id: ++id, type: i % 5 ? 'D' : 'R', nome: filha ? mae + ': ' + filha : mae, mae, filha, ultimo: HOJE }); movs.push({ id, t: i % 5 ? 'D' : 'R', d: '2026-05-01', v: 100 + id, conta: 1, desc: 'x', cat: id }); }
+  const a = { entity: e, contas: [{ blue: 1, nome: 'Banco', tipo: 'Banco', dest: 'dinheiro', ini: 0, primeiro: '2026-01-01' }], cats, movs }; ok.equal(ex('bluecoins', a).n, movs.length); equilibrado(db); ok.equal(ex('bluecoins', a).n, 0);
+  const F = new Set(C.folhasDe(C.planoDe(db, e)).map(c => c.id)); for (const m of db.all('moves')) { const k = cats[+m.imp.slice(5) - 1], c = db.get('plano', m.conta), mae = C.maeDe(db, e, c.code); ok.ok(F.has(c.id)); ok.equal(c.name, k.filha || k.mae); ok.equal(mae.name, +k.mae.slice(6) % 2 ? (k.type === 'D' ? 'Gastos' : 'Rendimentos') : k.mae); }
+  ex('desfazerBluecoins'); ok.ok(!db.all('plano').some(c => /Grupo|Um/.test(c.name))); equilibrado(db);
+});
+test('uma categoria de cima que ganha uma filha noutro backup mantém os movimentos', () => {
+  const db = new C.Repo({}), ex = (o, a) => C.executar(db, o, a).r, e = ex('base', { t: 'entities', row: { name: 'Casa', tipo: 'pessoal' } }).id, c = { entity: e, contas: [{ blue: 1, nome: 'Banco', tipo: 'Banco', dest: 'dinheiro', ini: 0, primeiro: '2026-01-01' }] }, k1 = { id: 1, type: 'D', nome: 'Cão', mae: 'Cão' }, m = (id, cat) => ({ id, t: 'D', d: '2026-05-01', v: 100, conta: 1, desc: 'x', cat });
+  ex('bluecoins', { ...c, cats: [k1], movs: [m(1, 1)] }); ex('bluecoins', { ...c, cats: [k1, { id: 2, type: 'D', nome: 'Cão: Ração', mae: 'Cão', filha: 'Ração' }], movs: [m(1, 1), m(2, 2), m(3, 1)] });
+  const n = i => db.get('plano', db.all('moves').find(x => x.imp === 'blue:' + i).conta).name; ok.equal(n(1), 'Cão (geral)'); ok.equal(n(2), 'Ração'); ok.equal(n(3), 'Cão (geral)'); equilibrado(db);
 });
 test('repetir só traz o que é novo e respeita o que já se escolheu', () => {
   const db = novo(); C.executar(db, 'bluecoins', args(db, lerBluecoins(backup()))); const n = db.all('moves').length, c = db.all('accounts').find(x => x.name === 'Primo'); C.executar(db, 'base', { t: 'accounts', row: { ...c, name: 'O primo', tipo: 'investimento' } });
   const j = lerBluecoins(backup([['t', '2026-12-20', 3, -11, 1, 6]])), a = args(db, j); ok.ok(a.contas.every(x => x.existe)); const r = C.executar(db, 'bluecoins', a).r; ok.deepEqual(r, { n: 1, existiam: n }); ok.equal(db.get('accounts', c.id).name, 'O primo'); ok.equal(db.get('accounts', c.id).tipo, 'investimento'); equilibrado(db);
 });
 test('uma despesa importada que passou a bem não volta a entrar, e o bem sai ao desfazer', () => {
-  const db = new C.Repo(C.inicial(HOJE)), imp = () => C.executar(db, 'bluecoins', args(db, lerBluecoins(backup()))).r; imp();
+  const db = new C.Repo(C.exemplo(HOJE)), imp = () => C.executar(db, 'bluecoins', args(db, lerBluecoins(backup()))).r; imp();
   const m = db.all('moves').find(m => m.type === 'D' && String(m.imp).startsWith('blue:')); C.executar(db, 'tornarBem', { id: m.id, conta: db.all('plano').find(c => c.entity === 2 && c.code === '33').id, life: 3 }); equilibrado(db);
   C.executar(db, 'vender', { id: db.all('assets')[0].id, date: HOJE, amount: 0 }); ok.equal(imp().n, 0);
   C.executar(db, 'desfazerBluecoins'); ok.equal(db.all('assets').length, 0); ok.equal(db.all('moves').length, 0); equilibrado(db);

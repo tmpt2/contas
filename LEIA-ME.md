@@ -1,6 +1,6 @@
 # Contas
 
-Contas da empresa, minhas e da família. Um só contentor, sem base de dados à parte.
+Contas da empresa, pessoais e da família. Um só contentor, sem base de dados à parte.
 
 ## Como se publica
 
@@ -23,7 +23,7 @@ O código vive num repositório privado no GitHub. Quando algo entra em `main`, 
    | Path | Container `/data`, Host `/mnt/user/appdata/contas/data`, Read/Write |
 
 5. Abre os Logs do contentor, copia o **código de instalação** e entra em `http://IP-DO-UNRAID:8480`.
-6. Em Definições, cria o acesso da outra pessoa e acerta os saldos iniciais das contas.
+6. A app começa vazia. Cria a primeira entidade (empresa, tu ou a família) e as contas bancárias dela. Em Definições, cria o acesso da outra pessoa.
 
 Para experimentar com dados fictícios, junta a variável `DEMO` com o valor `1` antes do primeiro arranque. Só conta com a pasta `data` vazia: antes de pôr dados reais, para o contentor, apaga o conteúdo da pasta e tira a variável.
 
@@ -49,13 +49,19 @@ Aponta o teu proxy (Nginx Proxy Manager, SWAG ou Cloudflare Tunnel) para `http:/
 
 Para repor: para o contentor, apaga `contas.db-wal` e `contas.db-shm`, substitui `contas.db` pela cópia do dia e volta a arrancar.
 
-Em Definições, "Apagar todos os dados" volta ao primeiro dia. Pede que escrevas APAGAR e guarda antes uma cópia em `data/backups/antes-de-apagar-tudo-....db`. Os acessos e os ficheiros das faturas ficam.
+Em Definições, "Apagar todos os dados" volta ao primeiro dia: a app fica vazia, sem entidades. Pede que escrevas APAGAR e guarda antes uma cópia em `data/backups/antes-de-apagar-tudo-....db`. Os acessos e os ficheiros das faturas ficam.
+
+## Entidades
+
+Em Definições, Entidades, podes criar uma a qualquer momento. Dizes se é uma empresa (plano com base no SNC) ou pessoal (plano simples), e se começa com uma lista de contas já feita ou só com as essenciais, que são as que a app usa sozinha. Escolhe as essenciais se vais trazer as tuas contas do Bluecoins ou de um CSV. Uma entidade só se pode apagar enquanto não tiver nada registado.
 
 ## Vir do Bluecoins
 
 1. No Bluecoins, faz uma cópia de segurança e guarda o ficheiro `.fydb`.
-2. Na app, abre Importar e escolhe-o em "Vir do Bluecoins".
+2. Na app, cria a entidade, se ainda não existir, abre Importar e escolhe-o em "Vir do Bluecoins".
 3. Diz o que é cada conta: dinheiro, investimento, bens, a receber de uma pessoa, ou dívida de outra entidade. As contas fechadas guardam o histórico, mas não aparecem nas listas.
+
+As categorias com movimentos passam a contas de gasto e de rendimento, com os mesmos nomes e dentro da mesma categoria de cima. Se já houver uma conta com esse nome nesse sítio, a app usa-a. O que não tem categoria vai para "Por classificar". Contas e categorias sem nenhum movimento não entram.
 
 Antes de gravar, a app guarda uma cópia em `data/backups/antes-do-bluecoins-....db`. Podes repetir com um backup mais recente: só entram os movimentos novos. O que mudares no Bluecoins em movimentos já importados não passa para cá. "Desfazer a importação" tira tudo o que veio de lá.
 
@@ -65,16 +71,16 @@ Não entram: a hora, as etiquetas e as fotografias (o backup só tem o nome dela
 
 Só há uma lista de contas: o plano de cada entidade. Uma despesa, um rendimento, um bem, um banco ou uma caixa é sempre uma conta desse plano. Em Contabilidade, escolhe a entidade.
 
-1. **Plano**: toca numa conta para mudar o nome, o sítio ou o saldo inicial de um banco, ou para a esconder das listas. "Criar conta" pergunta o que é e dentro de que conta fica. "Importar plano" lê Excel (.xlsx), CSV, SAF-T da contabilidade (.xml) ou uma lista colada, com código e nome.
+1. **Plano**: toca numa conta para mudar o nome, o sítio ou o saldo inicial de um banco, ou para a esconder das listas. "Criar conta" pergunta o que é e dentro de que conta fica. "Importar contas" dá-te um modelo CSV para preencheres: tipo, nome, dentro de que conta fica, código e saldo inicial. Só o tipo e o nome são obrigatórios. Também lê o plano do contabilista em Excel (.xlsx), CSV, SAF-T da contabilidade (.xml) ou numa lista colada, com código e nome.
 2. **Lançamentos automáticos** (IVA, salários, desvalorização, dívidas entre entidades): já têm conta. Para mudar, abre a conta de destino e escolhe o que trazer para lá. Vale também para o que já está registado.
 3. **Diário** mostra todos os lançamentos, a débito e crédito. "Novo lançamento" serve para acertos, saldos de abertura ou capital. Só grava se o débito for igual ao crédito.
 4. **Balancete** e **Impostos** mostram o resultado.
 
 Em cada formulário, "Contabilidade" mostra o lançamento enquanto preenches. Fica aberto ou fechado conforme o deixaste nesse aparelho.
 
-Cada entidade tem o seu plano. A empresa começa com um resumo do SNC, tu e a família com um plano simples. São só pontos de partida.
+Cada entidade tem o seu plano. Uma empresa começa com um resumo do SNC, as outras com um plano simples. São só pontos de partida.
 
-Em Definições, Entidades, escolhes se os números das contas aparecem. Começam visíveis na empresa e escondidos em ti e na família.
+Em Definições, Entidades, escolhes se os números das contas aparecem. Começam visíveis nas empresas e escondidos nas outras.
 
 Em Definições, Pessoas, indica se cada pessoa é gerente ou empregado: o gerente usa a 631 e a 2311, o empregado a 632 e a 2312. Mudar isto vale também para os salários já lançados.
 

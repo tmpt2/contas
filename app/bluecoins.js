@@ -32,8 +32,9 @@ function lerBluecoins(buf, pasta = os.tmpdir()) {
       }
       const tp = v < 0 ? 'D' : 'R', u = usadas[tp + t.cat] ||= { id: t.cat, type: tp, ultimo: '' }; u.ultimo = d; movs.push({ ...m, t: tp, cat: t.cat });
     }
-    const nomes = new Map(K.map(k => [k.id, !k.nome || /^\(/.test(k.nome) ? 'Por classificar' : !k.mae || k.mae === k.nome || /^\(/.test(k.mae) ? k.nome : k.mae + ': ' + k.nome]));
-    return { contas: [...conta.values()].filter(c => c.n), cats: Object.values(usadas).map(u => ({ ...u, nome: nomes.get(u.id) || 'Por classificar' })), movs, futuros };
+    /* Nome completo da categoria ('Carro: Combustível') e as duas partes, para criar as contas com o mesmo desenho. */
+    const sem = x => !x || /^\(/.test(x), nomes = new Map(K.map(k => [k.id, sem(k.nome) ? { nome: 'Por classificar' } : sem(k.mae) || k.mae === k.nome ? { nome: k.nome, mae: k.nome } : { nome: k.mae + ': ' + k.nome, mae: k.mae, filha: k.nome }]));
+    return { contas: [...conta.values()].filter(c => c.n), cats: Object.values(usadas).map(u => ({ ...u, ...(nomes.get(u.id) || { nome: 'Por classificar' }) })), movs, futuros };
   } finally { try { b?.close(); } catch {} fs.rmSync(dir, { recursive: true, force: true }); }
 }
 module.exports = { lerBluecoins };
