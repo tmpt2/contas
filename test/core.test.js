@@ -231,6 +231,23 @@ test('criar entidades a qualquer momento: plano próprio, dívidas com as outras
   ok.throws(() => ex('apagar', { t: 'entities', id: 4 }), /já tem registos/); const t = cria('Teste', 'pessoal'); ex('apagar', { t: 'entities', id: t.id });
   ok.ok(!db.get('entities', t.id)); ok.ok(!db.all('plano').some(c => c.entity === t.id) && !db.all('mapa').some(m => m.entity === t.id || m.key === 'ic:' + t.id)); equilibrado(db);
 });
+test('entidade sem contas: só nasce o que um registo precisa, e nunca se confunde com as contas criadas à mão', () => {
+  for (const tipo of ['pessoal', 'snc']) {
+    const { db, ex } = novo(), e = ex('base', { t: 'entities', row: { name: 'Nova', tipo, plano: 'nada' } }).id, P = () => C.planoDe(db, e), certo = () => { equilibrado(db); for (const a of ['2026', '2027']) { const b = C.balancete(db, e, a + '-01-01', a + '-12-31'); ok.deepEqual(b.fora.filter(f => f.key !== 'transitados'), []); ok.equal(b.total.saldo, 0); } };
+    ok.equal(P().length, 0); ok.ok(!db.all('mapa').some(m => m.entity === e)); ex('base', { t: 'entities', row: { name: 'Outra', tipo: 'pessoal' } }); ok.equal(P().length, 0);
+    /* dez gastos à mão ocupam os códigos que noutro plano são da app (66, 67, 68…) */
+    const G = [...Array(10)].map((_, i) => ex('conta', { entity: e, classe: 'D', name: 'Gasto ' + i })), R = ex('conta', { entity: e, classe: 'R', name: 'Vendas' }), bem = ex('conta', { entity: e, classe: 'B', name: 'Máquinas' });
+    ok.equal(C.contasPara(db, e, 'D').length, 10); ok.equal(P().length, 15); ok.equal(C.contasPara(db, e, 'B')[0].id, bem.id); ok.ok(!db.all('mapa').some(m => m.entity === e));
+    const b = ex('base', { t: 'accounts', row: { name: 'Banco', entity: e, tipo: 'dinheiro', opening: 100000, opening_date: '2025-01-01' } }), n = P().length; for (const g of G) ex('movimento', { type: 'D', date: '2026-05-01', entity: e, account: b.id, conta: g.id, desc: 'x', amount: 100 }); ok.equal(P().length, n); certo();
+    const pend = ex('movimento', { type: 'D', date: '2026-05-02', entity: e, conta: G[0].id, desc: 'fiado', amount: 700 }), cp = db.get('plano', db.all('mapa').find(m => m.entity === e && m.key === 'pagar').conta); ok.throws(() => ex('apagar', { t: 'plano', id: cp.id }), /automáticos/);
+    ex('apagar', { t: 'moves', id: pend.id }); ex('apagar', { t: 'plano', id: cp.id }); ok.ok(!db.get('plano', cp.id)); certo();
+    ex('compra', { kind: 'bem', desc: 'Torno', conta: bem.id, amount: 30000, entity: e, account: 1, date: '2026-01-05', life: 2 }); const am = db.all('mapa').find(m => m.entity === e && m.key === 'exp:amort'); ok.ok(!G.some(g => g.id === am.conta)); ok.ok(!C.contasPara(db, e, 'D').some(c => c.id === am.conta)); certo();
+    const p = ex('base', { t: 'people', row: { name: 'Zé', entity: null } }); ex('salario', { person: p.id, entity: e, month: '2026-06', hours: 1, gross: 10000, ss: 1100, irs: 500, sse: 2375 }); certo();
+    ex('importar', { account: b.id, rows: [{ date: '2026-07-01', desc: 'y', amount: -333, imp: 'k' }] }); ok.equal(db.get('plano', db.all('moves').at(-1).conta).name, 'Por classificar'); certo();
+    ex('contasCsv', { entity: e, contas: C.lerContas(C.MODELO, '2026-12-30') }); certo(); for (const g of G) ok.equal(db.all('moves').filter(m => m.conta === g.id).length, 1);
+    if (tipo === 'snc') { ex('importarPlano', { entity: e, modo: 'substituir', contas: C.planoDe(db, 1).map(c => ({ code: c.code, name: c.name })) }); certo(); ok.ok(C.chaves(db, e).flatMap(x => x[1]).every(k => db.all('mapa').some(m => m.entity === e && m.key === k))); }
+  }
+});
 test('contas a partir do modelo CSV: bancos com saldo, gastos dentro de outros, sem repetir', () => {
   const { db, ex } = novo(), le = t => C.lerContas(C.tabela(t), '2026-12-30'), cab = 'Tipo;Nome;Dentro de;Código;Saldo inicial;Data do saldo\n', M = C.lerContas(C.tabela('\ufeff' + C.MODELO.map(l => l.join(';')).join('\r\n')), '2026-12-30');
   ok.equal(M.length, C.MODELO.length - 1); ok.deepEqual(ex('contasCsv', { entity: 3, contas: M }), { n: M.length, existiam: 0 }); ok.deepEqual(ex('contasCsv', { entity: 3, contas: M }), { n: 0, existiam: M.length });

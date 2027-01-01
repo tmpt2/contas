@@ -53,7 +53,7 @@ Em Definições, "Apagar todos os dados" volta ao primeiro dia: a app fica vazia
 
 ## Entidades
 
-Em Definições, Entidades, podes criar uma a qualquer momento. Dizes se é uma empresa (plano com base no SNC) ou pessoal (plano simples), e se começa com uma lista de contas já feita ou só com as essenciais, que são as que a app usa sozinha. Escolhe as essenciais se vais trazer as tuas contas do Bluecoins ou de um CSV. Uma entidade só se pode apagar enquanto não tiver nada registado.
+Em Definições, Entidades, podes criar uma a qualquer momento. Dizes se é uma empresa (plano com base no SNC) ou pessoal (plano simples), e se começa com uma lista de contas já feita ou só com as essenciais, que são as que a app usa sozinha. Escolhe as essenciais se vais trazer as tuas contas do Bluecoins ou de um CSV. Também pode começar sem nenhuma: crias tu as contas, e a app só junta uma (por exemplo "Por pagar" ou "IRS") quando um registo precisar dela. Uma entidade só se pode apagar enquanto não tiver nada registado.
 
 ## Vir do Bluecoins
 
