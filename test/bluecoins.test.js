@@ -52,7 +52,7 @@ test('repetir só traz o que é novo e respeita o que já se escolheu', () => {
 });
 test('uma despesa importada que passou a bem não volta a entrar, e o bem sai ao desfazer', () => {
   const db = new C.Repo(C.exemplo(HOJE)), imp = () => C.executar(db, 'bluecoins', args(db, lerBluecoins(backup()))).r; imp();
-  const m = db.all('moves').find(m => m.type === 'D' && String(m.imp).startsWith('blue:')); C.executar(db, 'tornarBem', { id: m.id, conta: db.all('plano').find(c => c.entity === 2 && c.code === '33').id, life: 3 }); equilibrado(db);
+  const m = db.all('moves').find(m => m.type === 'D' && String(m.imp).startsWith('blue:')); C.executar(db, 'tornarBem', { id: m.id, conta: db.all('plano').find(c => c.entity === 2 && c.code === '43').id, life: 3 }); equilibrado(db);
   C.executar(db, 'vender', { id: db.all('assets')[0].id, date: HOJE, amount: 0 }); ok.equal(imp().n, 0);
   C.executar(db, 'desfazerBluecoins'); ok.equal(db.all('assets').length, 0); ok.equal(db.all('moves').length, 0); equilibrado(db);
 });
