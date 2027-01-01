@@ -272,8 +272,8 @@ test('uma entidade nova tem as oito classes do SNC, seja empresa ou pessoal', ()
 test('criar uma conta pela classe do SNC, mesmo numa entidade ainda sem contas', () => {
   for (const tipo of ['pessoal', 'snc']) {
     const { db, ex } = novo(), e = ex('base', { t: 'entities', row: { name: 'Nova', tipo, plano: 'nada' } }).id, cod = () => C.planoDe(db, e).map(c => c.code + ' ' + c.name);
-    for (const [k, n] of C.CLASSES) { const c = ex('conta', { entity: e, classe: k, name: 'Conta ' + k }); ok.equal(c.code, k + '1'); ok.equal(C.maeDe(db, e, c.code).name, n); }
-    ok.equal(C.CLASSES.length, 8); ok.equal(cod().length, 16); ok.throws(() => ex('conta', { entity: e, classe: '6', code: '712', name: 'X' }), /começar por 6/);
+    for (const [k, { nome: n }] of Object.entries(C.Config.CLASSES)) { const c = ex('conta', { entity: e, classe: k, name: 'Conta ' + k }); ok.equal(c.code, k + '1'); ok.equal(C.maeDe(db, e, c.code).name, n); }
+    ok.equal(cod().length, 16); ok.throws(() => ex('conta', { entity: e, classe: '6', code: '712', name: 'X' }), /começar por 6/);
     ok.deepEqual(C.contasPara(db, e, 'D').map(c => c.name), ['Conta 6']); ok.deepEqual(C.contasPara(db, e, 'B').map(c => c.name), ['Conta 4']); equilibrado(db);
     /* um banco ou um código escrito à mão também trazem a sua classe */
     const f = ex('base', { t: 'entities', row: { name: 'Outra', tipo, plano: 'nada' } }).id, cl = () => C.planoDe(db, f).filter(c => c.code.length === 1).map(c => c.code).join('');

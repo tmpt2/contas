@@ -82,3 +82,18 @@ test('dados da versão 4 já importados: as contas fechadas separam-se e repetir
   const V4 = require('./v4-dados.json'), db = new C.Repo(structuredClone(V4.dados)); db.transacao(() => C.migrar(db)); const n = db.all('moves').length; ok.equal(C.executar(db, 'bluecoins', args(db, lerBluecoins(backup()))).r.existiam, 0); const k = db.all('moves').length; ok.ok(k > n);
   ok.equal(C.executar(db, 'bluecoins', args(db, lerBluecoins(backup()))).r.n, 0); C.executar(db, 'desfazerBluecoins'); ok.equal(db.all('moves').length, n); ok.deepEqual(JSON.parse(JSON.stringify(C.balanco(db, V4.hoje))), V4.balanco); equilibrado(db);
 });
+test('uma conta do Bluecoins pode ir para qualquer uma das oito classes do SNC', () => {
+  const j = lerBluecoins(backup()), { CLASSES, TIPOS_CONTA } = C.Config, d = Object.keys(TIPOS_CONTA).filter(t => t !== 'divida'); ok.deepEqual([...new Set(d.map(C.classeDe))].sort(), Object.keys(CLASSES));
+  for (const tipo of ['pessoal', 'snc']) for (const plano of ['nada', 'base']) for (const t of d) {
+    const db = new C.Repo({}), ex = (o, a) => C.executar(db, o, a).r, e = ex('base', { t: 'entities', row: { name: 'Casa', tipo, plano } }).id, contas = C.proporBlue(db, e, j.contas, HOJE), alvo = contas.find(c => c.nome === 'Casa nova'); alvo.dest = t; const saldo = alvo.saldo;
+    const antes = C.planoDe(db, e).length; ex('bluecoins', { entity: e, contas, cats: j.cats, movs: j.movs }); equilibrado(db); const a = db.all('accounts').find(c => c.name === 'Casa nova'), p = () => db.get('plano', [...C.dinheiro(db)].find(x => x[1] === a.id)[0]), B = C.balanco(db, HOJE)[e];
+    ok.equal(p().code[0], C.classeDe(t), t); ok.equal(C.folhasDe(C.planoDe(db, e)).some(c => c.id === p().id), true); ok.equal(B.contas[a.id], saldo);
+    /* gastos e rendimentos contam no ano; capital não conta em lado nenhum; o resto é património */
+    const R = C.resultado(db, '2024-01-01', '2024-12-31', e), R0 = { inc: 200300, exp: 0 }; ok.equal(R.exp, R0.exp + (t === 'gasto' ? saldo : 0)); ok.equal(R.inc, R0.inc - (t === 'rendimento' ? saldo : 0)); const total = j.contas.reduce((s, c) => s + c.saldo, 0); ok.equal(B.total, !TIPOS_CONTA[t].painel ? total - saldo : total);
+    for (const ano of ['2024', '2026']) { const b = C.balancete(db, e, ano + '-01-01', ano + '-12-31'); ok.deepEqual(b.fora.filter(f => f.key !== 'transitados'), []); ok.equal(b.total.saldo, 0); }
+    if (t === 'gasto' || t === 'rendimento') { const ty = t === 'gasto' ? 'D' : 'R'; ok.ok(C.contasPara(db, e, ty).some(c => c.id === p().id)); const id = p().id; ex('movimento', { type: ty, date: HOJE, entity: e, account: db.all('accounts')[0].id, conta: id, desc: 'x', amount: 100 }); ok.equal(p().id, id); ok.equal(db.all('moves').at(-1).conta, id); equilibrado(db); ex('apagar', { t: 'moves', id: db.all('moves').at(-1).id }); }
+    /* mudar a categoria no plano, com o saldo igual, e desfazer */
+    const id = p().id; for (const n of d) { ex('conta', { id, entity: e, name: 'Casa nova', din: { tipo: n, opening: a.opening, opening_date: a.opening_date } }); ok.equal(p().code[0], C.classeDe(n), t + ' > ' + n); ok.equal(p().id, id); ok.equal(C.balanco(db, HOJE)[e].contas[a.id], saldo); } equilibrado(db);
+    ex('desfazerBluecoins'); ok.equal(db.all('accounts').length, 0); if (plano === 'base') ok.ok(C.planoDe(db, e).length >= antes); equilibrado(db);
+  }
+});

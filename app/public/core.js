@@ -5,11 +5,10 @@
   'use strict';
   /* 'items' e 'stock' eram os consumíveis; 'categories' e 'tipos' eram listas à parte do plano. A app deixou de os ter: ficam só para guardar os registos antigos. */
   const TABELAS = ['entities', 'accounts', 'categories', 'people', 'places', 'assets', 'moves', 'payroll', 'hours', 'items', 'stock', 'plano', 'mapa', 'ferias', 'feriados', 'manuais', 'tipos'];
-  const NATUREZAS = {
-    divida: 'Empréstimo ou reembolso', apoio: 'Contribuição (não é para devolver)', dividendo: 'Dividendos',
-  };
-  /* O que uma conta representa. Só 'dinheiro' é dinheiro. 'divida' é o que outra entidade (alvo) deve à dona da conta. */
-  const TIPOS_CONTA = { dinheiro: 'Dinheiro ou banco', investimento: 'Investimento ou poupança', bens: 'Bens (valor total)', pessoa: 'A receber de uma pessoa', divida: 'Dívida de outra entidade' };
+  /* Todas as definições (classes, tipos, planos, taxas) estão em config.js. Aqui só se leem. */
+  const Config = typeof module !== 'undefined' ? require('./config.js') : root.Config;
+  const { CLASSES, TIPOS_CONTA, MOVIMENTOS, NATUREZAS, PLANOS, PESSOA } = Config;
+  const classeDoTipo = t => TIPOS_CONTA[t]?.classe, comConta = t => !!MOVIMENTOS[t]?.classe, nomeClasse = k => k + ' - ' + CLASSES[k].nome;
   class Erro extends Error {}
   const falha = m => { throw new Erro(m); };
   const taxa = v => +v >= 0 && +v <= 100 ? +v : falha('Percentagem inválida.');
@@ -29,14 +28,13 @@
   /* ---- Feriados e férias ----
      Os nacionais calculam-se sozinhos; na tabela 'feriados' ficam só os próprios e os nacionais ligados ou desligados à mão.
      p-2 = dois dias antes da Páscoa. O Carnaval não é obrigatório, por isso começa desligado. */
-  const REGRAS = [['01-01', 'Ano Novo'], ['p-47', 'Carnaval', true], ['p-2', 'Sexta-feira Santa'], ['p0', 'Páscoa'], ['04-25', '25 de Abril'], ['05-01', 'Dia do Trabalhador'], ['p60', 'Corpo de Deus'], ['06-10', 'Dia de Portugal'], ['08-15', 'Assunção de Nossa Senhora'], ['10-05', 'Implantação da República'], ['11-01', 'Todos os Santos'], ['12-01', 'Restauração da Independência'], ['12-08', 'Imaculada Conceição'], ['12-25', 'Natal']];
   function pascoa(ano) {
     const a = ano % 19, b = Math.floor(ano / 100), c = ano % 100, d = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30, e = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - d - c % 4) % 7, f = d + e - 7 * Math.floor((a + 11 * d + 22 * e) / 451) + 114;
     return `${ano}-${String(Math.floor(f / 31)).padStart(2, '0')}-${String(f % 31 + 1).padStart(2, '0')}`;
   }
   function listaFeriados(db, ano) {
     const R = db.all('feriados'), p = pascoa(+ano);
-    const N = REGRAS.map(([regra, name, off]) => { const r = R.find(x => x.regra === regra); return { regra, name, off: r ? r.off : !!off, date: regra[0] === 'p' ? eMais(p, +regra.slice(1)) : ano + '-' + regra }; });
+    const N = Config.FERIADOS.map(([regra, name, off]) => { const r = R.find(x => x.regra === regra); return { regra, name, off: r ? r.off : !!off, date: regra[0] === 'p' ? eMais(p, +regra.slice(1)) : ano + '-' + regra }; });
     const M = R.filter(x => !x.regra && (x.anual || x.date.startsWith(ano))).map(x => ({ id: x.id, name: x.name, anual: x.anual, off: false, date: ano + x.date.slice(4) })).filter(x => eData(x.date));
     return [...N, ...M].sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
   }
@@ -47,7 +45,7 @@
   }
   const feriasEm = (db, p, d) => db.all('ferias').find(f => f.person === p && f.from <= d && f.to >= d);
   function saldoFerias(db, p, ano, hoje, sem) {
-    const x = db.get('people', p), r = { direito: x.direitos?.[ano] ?? x.ferias ?? 22, gozadas: 0, marcadas: 0 };
+    const x = db.get('people', p), r = { direito: x.direitos?.[ano] ?? x.ferias ?? PESSOA.ferias, gozadas: 0, marcadas: 0 };
     for (const f of db.all('ferias')) if (f.person === p && f.id !== sem) for (const d of diasFerias(db, f)) if (d.startsWith(ano)) r[d <= hoje ? 'gozadas' : 'marcadas'] += f.meio ? .5 : 1;
     r.falta = r.direito - r.gozadas - r.marcadas; return r;
   }
@@ -111,10 +109,12 @@
   /* Todos os lançamentos até à data. v > 0 é débito, v < 0 é crédito. i = interno (elimina-se no consolidado).
      p = conta do plano escolhida à mão nesse movimento. m = ligação a usar no plano, quando não é a mesma do painel. */
   const kBem = (a, conta) => 'bens:' + (conta ? 'm' + conta : a.kind); /* o tipo só existe em dados por migrar */
+  const partePainel = (classe, conta) => { const l = CLASSES[classe]?.lanca; return l && (l === 'capital' ? l : l + ':m' + conta); };
   function lancamentos(db, ate = '9999-12-31') {
     const L = [], ent = id => db.get('accounts', id)?.entity, DV = new Map(db.all('accounts').filter(c => c.tipo === 'divida').map(c => ['din:' + c.id, c.alvo]));
+    const TR = new Map(); for (const c of db.all('accounts')) if (!TIPOS_CONTA[c.tipo]?.painel && CLASSES[classeDoTipo(c.tipo)]?.lanca) { const k = 'din:' + c.id, x = db.all('mapa').find(m => m.key === k)?.conta; if (x) TR.set(k, { p: x, a: partePainel(classeDoTipo(c.tipo), x) }); }
     const l = (d, e, a, v, src, i, p, m) => {
-      if (!v || d > ate) return; const q = DV.size && DV.get(a);
+      if (!v || d > ate) return; const t = TR.size && TR.get(a); if (t) { m = a; a = t.a; p = t.p; } const q = DV.size && DV.get(a);
       if (!q) return L.push({ d, e, a, v, src, i: !!i, p: p || null, m: m || null });
       /* Conta que é uma dívida: passa para a conta corrente entre as duas entidades. Do lado de quem deve, a contrapartida é o saldo inicial. */
       const x = { d, src, i: false, p: null, m: null }; L.push({ ...x, e, a: 'ic:' + q, v }, { ...x, e: q, a: 'ic:' + e, v: -v }, { ...x, e: q, a: 'capital', v });
@@ -188,8 +188,8 @@
     const M = db.all('manuais'); if (M.length) {
       const base = {}; for (const m of db.all('mapa')) if (!/^(din|ic|bens|exp|inc|capital|transitados|dividendos)/.test(m.key)) base[m.conta] ||= m.key;
       for (const m of M) for (const x of m.linhas) {
-        const c = String(db.get('plano', x.conta)?.code || ''), k = c[0];
-        l(m.date, m.entity, x.din ? 'din:' + x.din : k === '6' ? 'exp:m' + x.conta : k === '7' ? 'inc:m' + x.conta : k === '5' || k === '8' ? 'capital' : base[x.conta] || (k === '3' || k === '4' ? 'bens:m' + x.conta : 'outros'), x.v, 'manuais:' + m.id, 0, x.conta);
+        const pp = partePainel(db.get('plano', x.conta)?.code[0], x.conta), bem = pp?.startsWith('bens');
+        l(m.date, m.entity, x.din ? 'din:' + x.din : (!bem && pp) || base[x.conta] || pp || 'outros', x.v, 'manuais:' + m.id, 0, x.conta);
       }
     }
     return L;
@@ -202,8 +202,8 @@
     for (const e of db.all('entities')) R[e.id] = { din: 0, contas: {}, receber: 0, pagar: 0, estado: 0, ordenados: 0, bens: 0, inv: 0, pessoas: 0, outros: 0, ic: {}, dividas: 0, total: 0 };
     for (const x of L) {
       if (x.d > ate) continue;
-      const r = R[x.e], [k, id] = x.a.split(':');
-      if (k === 'din') { r[{ investimento: 'inv', bens: 'bens', pessoa: 'pessoas' }[db.get('accounts', +id)?.tipo] || 'din'] += x.v; soma(r.contas, id, x.v); }
+      const r = R[x.e], [k, id] = x.a.split(':'); if (x.m?.startsWith('din:')) soma(r.contas, x.m.slice(4), x.v);
+      if (k === 'din') { r[TIPOS_CONTA[db.get('accounts', +id)?.tipo]?.painel || 'din'] += x.v; soma(r.contas, id, x.v); }
       else if (k === 'ic') { soma(r.ic, id, x.v); r.dividas += x.v; }
       else if (k === 'bens' || k === 'amort') r.bens += x.v;
       else if (k in r && k !== 'total') r[k] += x.v;
@@ -231,7 +231,7 @@
   }
   function pendentes(db) {
     const P = [];
-    for (const m of db.all('moves')) if ('DRB'.includes(m.type) && !m.paid)
+    for (const m of db.all('moves')) if (comConta(m.type) && !m.paid)
       P.push({ t: 'moves', id: m.id, parte: 'mov', sinal: m.type === 'R' ? 1 : -1, entity: m.entity, desc: m.desc, party: m.party, due: m.due || m.date, amount: m.amount });
     /* O Estado paga-se de uma vez por mês, por isso junta todas as pessoas numa só linha. */
     const G = {};
@@ -250,20 +250,9 @@
   /* ---- Plano de contas ----
      Cada entidade tem o seu. Uma despesa, um rendimento e um bem guardam a própria conta. Um banco é uma conta do plano com saldo inicial.
      O 'mapa' diz só de que conta é cada banco (din:) e em que conta caem os lançamentos automáticos (IVA, salários, desvalorização…). */
-  const SNC = `1 Meios financeiros líquidos|11 Caixa|12 Depósitos à ordem|2 Contas a receber e a pagar|21 Clientes|211 Clientes c/c|22 Fornecedores|221 Fornecedores c/c|23 Pessoal|231 Remunerações a pagar|2311 Aos órgãos sociais|2312 Ao pessoal|24 Estado e outros entes públicos|241 Imposto sobre o rendimento|242 Retenção de impostos sobre rendimentos|243 Imposto sobre o valor acrescentado|2432 IVA dedutível|2433 IVA liquidado|2435 IVA apuramento|2436 IVA a pagar|2437 IVA a recuperar|245 Contribuições para a Segurança Social|27 Outras contas a receber e a pagar|278 Outros devedores e credores|3 Inventários e ativos biológicos|4 Investimentos|43 Ativos fixos tangíveis|433 Equipamento básico|434 Equipamento de transporte|435 Equipamento administrativo|437 Outros ativos fixos tangíveis|438 Depreciações acumuladas|5 Capital, reservas e resultados transitados|51 Capital|56 Resultados transitados|6 Gastos|61 Custo das mercadorias vendidas e das matérias consumidas|62 Fornecimentos e serviços externos|622 Serviços especializados|6221 Trabalhos especializados|6224 Honorários|6226 Conservação e reparação|623 Materiais|6231 Ferramentas e utensílios de desgaste rápido|6233 Material de escritório|624 Energia e fluidos|6241 Eletricidade|6242 Combustíveis|6243 Água|625 Deslocações, estadas e transportes|6251 Deslocações e estadas|626 Serviços diversos|6261 Rendas e alugueres|6262 Comunicação|6263 Seguros|6266 Despesas de representação|6268 Outros serviços|63 Gastos com o pessoal|631 Remunerações dos órgãos sociais|632 Remunerações do pessoal|635 Encargos sobre remunerações|638 Outros gastos com o pessoal|64 Gastos de depreciação e de amortização|642 Ativos fixos tangíveis|68 Outros gastos|681 Impostos|687 Gastos em investimentos não financeiros|6871 Alienações|688 Outros|69 Gastos de financiamento|691 Juros suportados|7 Rendimentos|71 Vendas|72 Prestações de serviços|78 Outros rendimentos|781 Rendimentos suplementares|787 Rendimentos em investimentos não financeiros|7871 Alienações|788 Outros|79 Juros, dividendos e outros rendimentos similares|791 Juros obtidos|8 Resultados`;
-  /* As oito classes são as do SNC nos dois planos. No pessoal, só as contas de dentro têm nomes do dia a dia. */
-  const PESSOAL = `1 Meios financeiros líquidos|11 Contas bancárias|12 Notas e moedas|2 Contas a receber e a pagar|21 A receber|22 A pagar|23 Contas entre nós|24 Estado|3 Inventários e ativos biológicos|4 Investimentos|41 Casa e terrenos|42 Veículos|43 Informática|44 Mobiliário e eletrodomésticos|48 Outros bens|49 Desvalorização acumulada|5 Capital, reservas e resultados transitados|51 Património inicial|56 Resultados de anos anteriores|6 Gastos|61 Casa|611 Habitação|612 Água, luz e internet|613 Seguros|62 Alimentação|621 Supermercado|622 Restaurantes|63 Carro e transportes|64 Saúde e educação|641 Saúde|642 Educação|65 Lazer e viagens|66 Impostos e descontos|661 IRS|662 Segurança Social|668 Outros impostos|67 Desvalorização de bens|68 Outros gastos|681 Contribuições dadas|682 Por classificar|687 Perdas na venda de bens|688 Outros|7 Rendimentos|71 Salários|72 Dividendos|73 Rendas|74 Juros e investimentos|75 Contribuições recebidas|78 Outros rendimentos|787 Ganhos na venda de bens|788 Outros|8 Resultados`;
-  const FIXAS = {
-    snc: { receber: 211, pagar: 221, ordenados: 2312, ordenados_g: 2311, 'estado:irs': 242, 'estado:ss': 245, 'estado:sep': 242, 'estado:iva_d': 2432, 'estado:iva_l': 2433, 'estado:iva': 2436, ic: 278, capital: 56, transitados: 56, dividendos: 56, bens: 437, 'bens:Informática': 435, 'bens:Mobiliário': 435, 'bens:Veículos': 434, 'bens:Ferramentas': 433, amort: 438,
-      'exp:amort': 642, 'exp:salarios': 632, 'exp:salarios_g': 631, 'exp:encargos': 635, 'exp:bens': 6871, 'exp:apoio': 688, 'inc:bens': 7871, 'inc:apoio': 788, 'inc:dividendo': 788, 'inc:salarios': 788, 'exp:irs': 681, 'exp:ss': 681, 'exp:descontos': 681 },
-    pessoal: { receber: 21, pagar: 22, ordenados: 22, ordenados_g: 22, 'estado:irs': 24, 'estado:ss': 24, 'estado:sep': 24, 'estado:iva_d': 24, 'estado:iva_l': 24, 'estado:iva': 24, ic: 23, capital: 51, transitados: 56, dividendos: 56, bens: 48, 'bens:Informática': 43, 'bens:Mobiliário': 44, 'bens:Eletrodomésticos': 44, 'bens:Veículos': 42, amort: 49,
-      'exp:amort': 67, 'exp:salarios': 688, 'exp:salarios_g': 688, 'exp:encargos': 662, 'exp:bens': 687, 'exp:apoio': 681, 'inc:bens': 787, 'inc:apoio': 75, 'inc:dividendo': 72, 'inc:salarios': 71, 'exp:irs': 661, 'exp:ss': 662, 'exp:descontos': 668 },
-  };
-  const CATS = { /* categoria: [conta SNC, conta pessoal] */
-    D: { 'Por classificar': [688, 682], Supermercado: [688, 621], Casa: [6261, 611], 'Água, luz e internet': [6241, 612], 'Carro e transportes': [6242, 63], Restaurantes: [6251, 622], Saúde: [638, 641], Educação: [638, 642], 'Lazer e viagens': [6266, 65], Seguros: [6263, 613], Impostos: [681, 668], 'Material de escritório': [6233, 688], 'Software e serviços': [6221, 688], Contabilidade: [6221, 688], Fornecedores: [61, 688], 'Outros gastos': [688, 688] },
-    R: { 'Por classificar': [788, 788], Clientes: [72, 788], Rendas: [781, 73], 'Juros e investimentos': [791, 74], 'Outros rendimentos': [788, 788] },
-  };
-  const CLASSES = SNC.split('|').filter(l => l[1] === ' ').map(l => [l[0], l.slice(2)]);
+  const plano = (db, e) => PLANOS[snc(db, e) ? 'snc' : 'pessoal'], ordena = L => L.sort((a, b) => a[0] < b[0] ? -1 : 1), linhasPlano = t => t ? t.split('|').map(l => [l.slice(0, l.indexOf(' ')), l.slice(l.indexOf(' ') + 1)]) : [];
+  /* Contas de origem de cada tipo de plano, com as classes à cabeça: [[código, nome]]. */
+  const ORIGEM = Object.fromEntries(Object.entries(PLANOS).map(([k, p]) => [k, ordena([...Object.entries(CLASSES).map(([c, x]) => [c, x.nome]), ...linhasPlano(p.contas)])]));
   const codigo = s => { s = txt(s, 21); return /^[\dA-Za-z][\dA-Za-z.\-]{0,19}$/.test(s) ? s : falha('Código de conta inválido: ' + (s || 'em branco') + '.'); };
   const planoDe = (db, e) => db.all('plano').filter(c => c.entity === e).sort((a, b) => a.code < b.code ? -1 : a.code > b.code ? 1 : 0);
   /* Numa lista ordenada por código, uma conta tem subcontas se a seguinte começar pelo mesmo código. */
@@ -310,29 +299,27 @@
     const c = planoDe(db, e).find(c => c.code === code); if (c) return db.put('plano', { entity: e, code: c.code + '99', name: c.name + ' (geral)' });
     comRaiz(db, e, code); abreEspaco(db, maeDe(db, e, code), code); return db.put('plano', { entity: e, code, name: name || nomeBase(db, e, code) });
   }
-  const snc = (db, e) => db.get('entities', e)?.tipo === 'snc', nomeBase = (db, e, code) => (snc(db, e) ? SNC : PESSOAL).split('|').find(l => l.startsWith(code + ' '))?.slice(code.length + 1) || 'Conta ' + code;
+  const snc = (db, e) => db.get('entities', e)?.tipo === 'snc', nomeBase = (db, e, code) => [...ORIGEM[snc(db, e) ? 'snc' : 'pessoal'], ...linhasPlano(plano(db, e).pedido)].find(l => l[0] === code)?.[1] || 'Conta ' + code;
   /* Tudo o que aponta para uma conta que ganhou subcontas passa para uma delas. */
   function marcar(db, e) {
     const F = new Set(folhasDe(planoDe(db, e)).map(c => c.id)), B = dinheiro(db), feitas = new Map(), dele = maisPerto(db, e, true);
     troca(db, id => { const c = db.get('plano', id); if (!c || c.entity !== e || F.has(id)) return id; if (!feitas.has(id)) feitas.set(id, (B.has(id) ? dele(c.code) : garante(db, e, c.code)).id); return feitas.get(id); });
   }
   /* Cada banco ou caixa tem a sua própria conta no plano, com o mesmo nome. */
-  const MAES = { snc: { dinheiro: 12, notas: 11, investimento: 12, bens: 437, pessoa: 278 }, pessoal: { dinheiro: 11, notas: 12, investimento: 13, bens: 48, pessoa: 21 } };
-  const maeDin = (db, e, tipo, nome) => String(MAES[snc(db, e) ? 'snc' : 'pessoal'][tipo === 'dinheiro' && /dinheiro|caixa|cofre|carteira|notas|cash/.test(semAcento(nome)) ? 'notas' : tipo]);
-  const nomeMae = (db, e, code) => code === '13' ? 'Investimentos e poupanças' : nomeBase(db, e, code);
+  const maeDin = (db, e, tipo, nome) => String(plano(db, e).bancos[tipo === 'dinheiro' && Config.NOTAS.test(semAcento(nome)) ? 'notas' : tipo] || classeDoTipo(tipo));
   /* Conta onde ficam os bancos desse tipo. Numa entidade 'medida', o código pode ser de outra coisa: vale o nome, ou já lá haver um banco. */
   function maeBanco(db, e, tipo, nome) {
     const code = maeDin(db, e, tipo, nome), P = planoDe(db, e), c = P.find(x => x.code === code) || null; if (!medida(db, e)) return c; const B = dinheiro(db);
-    return P.find(x => x.code[0] === code[0] && !B.has(x.id) && semAcento(x.name) === semAcento(nomeMae(db, e, code))) || (c && P.some(x => B.has(x.id) && maeDe(db, e, x.code)?.id === c.id) ? c : null);
+    return P.find(x => x.code[0] === code[0] && !B.has(x.id) && semAcento(x.name) === semAcento(nomeBase(db, e, code))) || (c && P.some(x => B.has(x.id) && maeDe(db, e, x.code)?.id === c.id) ? c : null);
   }
   function criaMae(db, e, tipo, nome, mais) {
-    const m = maeBanco(db, e, tipo, nome); if (m) return m; const code = maeDin(db, e, tipo, nome), raiz = raizDe(db, e, code[0], mais);
+    const m = maeBanco(db, e, tipo, nome); if (m) return m; const code = maeDin(db, e, tipo, nome), raiz = raizDe(db, e, code[0], mais); if (code.length === 1) return raiz;
     const x = !medida(db, e) || (!planoDe(db, e).some(c => c.code.startsWith(code)) && maeDe(db, e, code)?.id === raiz.id) ? code : codigoLivre(db, e, raiz, true);
-    abreEspaco(db, maeDe(db, e, x), x); return db.put('plano', { entity: e, code: x, name: nomeMae(db, e, code), ...mais });
+    abreEspaco(db, maeDe(db, e, x), x); return db.put('plano', { entity: e, code: x, name: nomeBase(db, e, code), ...mais });
   }
   /* Um banco que passa a ser outra coisa, como uma dívida de uma pessoa, muda também de classe. Mantém a conta e os movimentos. */
   function mudaClasse(db, a, antes) {
-    const c = a.tipo !== antes && a.tipo !== 'divida' && db.get('plano', db.all('mapa').find(m => m.key === 'din:' + a.id)?.conta); if (!c || !CLASSES.some(x => x[0] === c.code[0]) || maeDin(db, a.entity, a.tipo, a.name)[0] === c.code[0]) return;
+    const c = a.tipo !== antes && a.tipo !== 'divida' && db.get('plano', db.all('mapa').find(m => m.key === 'din:' + a.id)?.conta); if (!c || !CLASSES[c.code[0]] || classeDoTipo(a.tipo) === c.code[0]) return;
     const mae = criaMae(db, a.entity, a.tipo, a.name), code = codigoLivre(db, a.entity, mae, true); abreEspaco(db, mae, code); db.put('plano', { id: c.id, code });
   }
   function proprias(db, e) {
@@ -343,7 +330,7 @@
       const G = new Map(); for (const c of D()) { const p = liga(c.id)?.conta; if (p) G.set(p, [...G.get(p) || [], c]); }
       for (const [id, L] of G) {
         const p = db.get('plano', id), c = L[0];
-        const outros = db.all('mapa').some(m => m.conta === id && automatico(m.key)) || db.all('moves').some(m => m.conta === id) || db.all('manuais').some(m => m.linhas.some(x => x.conta === id && x.din !== c.id)) || (c.tipo !== 'bens' && db.all('assets').some(a => [a, ...a.ev || []].some(x => x.conta === id)));
+        const outros = db.all('mapa').some(m => m.conta === id && automatico(m.key)) || (!['gasto', 'rendimento'].includes(c.tipo) && db.all('moves').some(m => m.conta === id)) || db.all('manuais').some(m => m.linhas.some(x => x.conta === id && x.din !== c.id)) || (c.tipo !== 'bens' && db.all('assets').some(a => [a, ...a.ev || []].some(x => x.conta === id)));
         if (L.length === 1 && !outros && (p.name === c.name || p.code.length > 2)) { if (p.name !== c.name) db.put('plano', { id, name: c.name }); continue; }
         for (const c of L) { const n = cria(p, c); for (const m of db.all('manuais')) if (m.linhas.some(x => x.conta === id && x.din === c.id)) db.put('manuais', { id: m.id, linhas: m.linhas.map(x => x.conta === id && x.din === c.id ? { ...x, conta: n.id } : x) }); }
         if (emUso(db).has(id)) { const g = db.put('plano', { entity: e, code: p.code + '99', name: p.name + ' (geral)' }); troca(db, x => x === id ? g.id : x); }
@@ -358,10 +345,10 @@
   /* ---- Entidades sem contas de origem ('medida') ----
      O plano é só o que a pessoa cria. Uma conta automática nasce quando um registo precisa dela. Procura-se pelo nome e nunca pelo código, que aqui pode ser de outra coisa. */
   const medida = (db, e) => !!db.get('entities', e)?.medida;
-  const classeDe = (db, e, t) => t in TIPOS_CONTA ? maeDin(db, e, t, '')[0] : t === 'D' ? '6' : t === 'R' ? '7' : '4';
+  const classeDe = t => classeDoTipo(t) || MOVIMENTOS[t]?.classe || t; /* de um tipo de conta, de um movimento, ou a própria classe */
   const raizDe = (db, e, cl, mais) => planoDe(db, e).find(p => p.code === cl) || db.put('plano', { entity: e, code: cl, name: nomeBase(db, e, cl), ...mais });
   /* Nenhuma conta fica solta: a sua classe do SNC existe sempre. */
-  const comRaiz = (db, e, code, mais) => { if (code.length > 1 && CLASSES.some(c => c[0] === code[0])) raizDe(db, e, code[0], mais); };
+  const comRaiz = (db, e, code, mais) => { if (code.length > 1 && CLASSES[code[0]]) raizDe(db, e, code[0], mais); };
   function aMedida(db, e, code, name = nomeBase(db, e, code)) {
     const B = dinheiro(db), P = planoDe(db, e), L = P.filter(c => c.code[0] === code[0] && !B.has(c.id) && semAcento(c.name) === semAcento(name)), x = L.find(c => eFolha(db, c)); if (x) return x;
     if (L[0]) return db.put('plano', { entity: e, code: codigoLivre(db, e, L[0], true), name: name + ' (geral)' });
@@ -376,29 +363,29 @@
   function soUsadas(db) {
     for (const { id: e, tipo, medida: m } of db.all('entities')) {
       if (!m) continue; const M = new Set(db.all('mapa').filter(x => x.entity === e).map(x => x.key));
-      for (const key of automaticas(db, e)) { const c = FIXAS[tipo][key.startsWith('ic:') ? 'ic' : key]; if (c && !M.has(key)) db.put('mapa', { entity: e, key, conta: aMedida(db, e, String(c)).id, rever: false }); }
+      for (const key of automaticas(db, e)) { const c = PLANOS[tipo].auto[key.startsWith('ic:') ? 'ic' : key]; if (c && !M.has(key)) db.put('mapa', { entity: e, key, conta: aMedida(db, e, String(c)).id, rever: false }); }
     }
   }
   /* Todos os lançamentos automáticos têm uma conta. */
   function completa(db, e) {
     if (medida(db, e)) return;
     const M = new Set(db.all('mapa').filter(m => m.entity === e && db.get('plano', m.conta)).map(m => m.key));
-    for (const [k, c] of Object.entries(FIXAS[snc(db, e) ? 'snc' : 'pessoal'])) if (!k.startsWith('bens')) for (const key of k === 'ic' ? db.all('entities').filter(x => x.id !== e).map(x => 'ic:' + x.id) : [k])
+    for (const [k, c] of Object.entries(plano(db, e).auto)) if (!k.startsWith('bens')) for (const key of k === 'ic' ? db.all('entities').filter(x => x.id !== e).map(x => 'ic:' + x.id) : [k])
       if (!M.has(key)) db.put('mapa', { id: db.all('mapa').find(m => m.entity === e && m.key === key)?.id, entity: e, key, conta: garante(db, e, String(c)).id, rever: false });
   }
   /* Contas que fazem sentido numa despesa (D), num rendimento (R) ou num bem (B): as dessa classe e as que já se usaram para isso. */
   function contasPara(db, e, tipo, todas) {
-    const P = planoDe(db, e), B = dinheiro(db), am = db.all('mapa').find(m => m.entity === e && m.key === 'amort')?.conta, cl = classeDe(db, e, tipo);
+    const P = planoDe(db, e), B = dinheiro(db), am = db.all('mapa').find(m => m.entity === e && m.key === 'amort')?.conta, cl = classeDe(tipo);
     const usadas = new Set(tipo === 'B' ? db.all('assets').flatMap(a => [a, ...a.ev || []]).map(x => x.conta) : db.all('moves').filter(m => m.type === tipo).map(m => m.conta));
-    const X = FIXAS[snc(db, e) ? 'snc' : 'pessoal'], chs = ['exp:amort', 'exp:bens', 'inc:bens'], soApp = new Set(medida(db, e) ? db.all('mapa').filter(m => m.entity === e && chs.includes(m.key)).map(m => db.get('plano', m.conta)?.code) : chs.map(k => String(X[k]))); /* só a app lança aqui */
-    return folhasDe(P).filter(c => { if (c.off && !todas) return false; const d = B.get(c.id); if (d) return tipo === 'B' && db.get('accounts', d)?.tipo === 'bens'; return usadas.has(c.id) || (c.code[0] === cl && !soApp.has(c.code) && !(tipo === 'B' && (c.id === am || /acumulad/i.test(c.name)))); });
+    const X = plano(db, e).auto, chs = ['exp:amort', 'exp:bens', 'inc:bens'], soApp = new Set(medida(db, e) ? db.all('mapa').filter(m => m.entity === e && chs.includes(m.key)).map(m => db.get('plano', m.conta)?.code) : chs.map(k => String(X[k]))); /* só a app lança aqui */
+    return folhasDe(P).filter(c => { if (c.off && !todas) return false; const d = B.get(c.id); if (d) return db.get('accounts', d)?.tipo === MOVIMENTOS[tipo]?.tipo; return usadas.has(c.id) || (c.code[0] === cl && !soApp.has(c.code) && !(tipo === 'B' && (c.id === am || /acumulad/i.test(c.name)))); });
   }
   /* A conta com o mesmo nome no plano de outra entidade. */
   const equivalente = (db, e, id, tipo) => { const n = db.get('plano', id)?.name; return (n && contasPara(db, e, tipo).find(c => semAcento(c.name) === semAcento(n))) || null; };
-  const contaBem = (db, e, id) => { const L = contasPara(db, e, 'B', true), f = db.all('mapa').find(m => m.entity === e && m.key === 'bens')?.conta; return (equivalente(db, e, id, 'B') || L.find(c => c.id === f) || L.find(c => /^outros/i.test(c.name)) || L[0] || contaFixa(db, e, snc(db, e) ? '437' : '48')).id; };
+  const contaBem = (db, e, id) => { const L = contasPara(db, e, 'B', true), f = db.all('mapa').find(m => m.entity === e && m.key === 'bens')?.conta; return (equivalente(db, e, id, 'B') || L.find(c => c.id === f) || L.find(c => /^outros/i.test(c.name)) || L[0] || contaFixa(db, e, String(plano(db, e).auto.bens))).id; };
   /* Onde fica o que ainda não se sabe o que é. */
-  const semConta = (db, e, tipo) => contasPara(db, e, tipo, true).find(c => /por classificar/i.test(c.name)) || (medida(db, e) ? null : maisPerto(db, e)(tipo === 'R' ? '788' : snc(db, e) ? '688' : '682'));
-  const semContaOuNova = (db, e, tipo) => (semConta(db, e, tipo) || contaFixa(db, e, tipo === 'R' ? '788' : snc(db, e) ? '688' : '682', 'Por classificar')).id;
+  const semConta = (db, e, tipo) => contasPara(db, e, tipo, true).find(c => /por classificar/i.test(c.name)) || (medida(db, e) ? null : maisPerto(db, e)(String(plano(db, e).porClassificar[tipo])));
+  const semContaOuNova = (db, e, tipo) => (semConta(db, e, tipo) || contaFixa(db, e, String(plano(db, e).porClassificar[tipo]), 'Por classificar')).id;
   /* Lançamentos automáticos que se podem levar para outra conta. */
   function chaves(db, e) {
     const usadas = new Set(lancamentos(db).filter(x => x.e === e).flatMap(x => [x.a, x.m])), se = (...k) => k.filter(x => usadas.has(x)), E = db.get('entities', e);
@@ -480,11 +467,11 @@
   }
   /* Cria o plano de origem. Com 'so', fica só o que a app usa sozinha, para quem traz as suas contas. */
   function semear(db, e, tipo, so) {
-    const usa = [...Object.values(FIXAS[tipo]), ...(tipo === 'snc' ? [11, 12, 688] : [11, 12, 682])].map(String);
-    const id = {}; for (const l of (tipo === 'snc' ? SNC : PESSOAL).split('|')) { if (so && l[1] !== ' ' && !usa.some(c => c.startsWith(l.split(' ')[0]))) continue; const [, code, name] = l.match(/^(\S+) (.+)$/); id[code] = db.put('plano', { entity: e, code, name }).id; }
+    const { auto, essenciais } = PLANOS[tipo], usa = [...Object.values(auto), ...essenciais].map(String);
+    const id = {}; for (const [code, name] of ORIGEM[tipo]) { if (so && !CLASSES[code] && !usa.some(c => c.startsWith(code))) continue; id[code] = db.put('plano', { entity: e, code, name }).id; }
     const liga = (key, c) => c && db.put('mapa', { entity: e, key, conta: id[c], rever: false });
-    for (const [k, c] of Object.entries(FIXAS[tipo])) if (k.startsWith('bens:') && !db.all('assets').length) continue; else if (k === 'ic') { for (const x of db.all('entities')) if (x.id !== e) liga('ic:' + x.id, c); } else liga(k, c);
-    for (const c of db.all('categories')) liga((c.type === 'D' ? 'exp:' : 'inc:') + c.id, CATS[c.type][c.name]?.[tipo === 'snc' ? 0 : 1]);
+    for (const [k, c] of Object.entries(auto)) if (k.startsWith('bens:') && !db.all('assets').length) continue; else if (k === 'ic') { for (const x of db.all('entities')) if (x.id !== e) liga('ic:' + x.id, c); } else liga(k, c);
+    for (const c of db.all('categories')) liga((c.type === 'D' ? 'exp:' : 'inc:') + c.id, Config.CATEGORIAS_ANTIGAS[c.type][c.name]?.[tipo === 'snc' ? 0 : 1]);
   }
   /* Traz dados da primeira versão para esta. Não mexe em nenhum movimento. */
   const VERSAO = 6, precisaMigrar = db => db.all('entities').some(e => (e.v || 1) < VERSAO);
@@ -495,10 +482,10 @@
     /* v2: contas próprias para gerentes, em planos que já existiam */
     if (db.all('plano').length) for (const e of db.all('entities')) {
       if (e.v >= 2) continue;
-      const F = FIXAS[e.tipo], M = new Map(db.all('mapa').filter(m => m.entity === e.id).map(m => [m.key, m])), perto = maisPerto(db, e.id);
+      const F = PLANOS[e.tipo].auto, M = new Map(db.all('mapa').filter(m => m.entity === e.id).map(m => [m.key, m])), perto = maisPerto(db, e.id);
       for (const [k, de] of [['exp:salarios_g', 'exp:salarios'], ['ordenados_g', 'ordenados']]) if (!M.has(k)) { const c = perto(String(F[k])), conta = c?.id || M.get(de)?.conta; if (conta) db.put('mapa', { entity: e.id, key: k, conta, rever: c?.code !== String(F[k]) }); }
-    } else for (const e of db.all('entities')) { if (e.iva === undefined) db.put('entities', { id: e.id, iva: e.tipo === 'snc' }); semear(db, e.id, e.tipo); }
-    for (const p of db.all('people')) if (p.irs === undefined) { const ss = Math.round((p.gross || 0) * .11); db.put('people', { id: p.id, sub: 0, irs: p.net ? Math.max(0, p.gross - p.net - ss) : 0, tss: 11, tsse: 23.75, dia: 8 }); }
+    } else for (const e of db.all('entities')) { if (e.iva === undefined) db.put('entities', { id: e.id, iva: PLANOS[e.tipo].iva }); semear(db, e.id, e.tipo); }
+    for (const p of db.all('people')) if (p.irs === undefined) { const ss = Math.round((p.gross || 0) * PESSOA.tss / 100); db.put('people', { id: p.id, sub: 0, irs: p.net ? Math.max(0, p.gross - p.net - ss) : 0, tss: PESSOA.tss, tsse: PESSOA.tsse, dia: PESSOA.dia }); }
     /* v3: as contas passam a ter tipo */
     for (const c of db.all('accounts')) if (!c.tipo) db.put('accounts', { id: c.id, tipo: 'dinheiro' });
     /* v5: as categorias, os tipos de bem e as ligações dão lugar às contas do plano. Cada movimento e cada bem fica com a conta em que já caía. */
@@ -523,7 +510,7 @@
   const contaDe = (db, e, id, tipo, antes) => {
     const c = db.ver('plano', id || falha('Falta escolher a conta.'), 'Conta'); if (c.entity !== e) falha('A conta é de outra entidade.'); if (c.id === antes) return c.id;
     if (!eFolha(db, c)) falha('A conta ' + c.name + ' tem subcontas. Escolhe uma delas.');
-    const d = dinheiro(db).get(c.id); if (d && !(tipo === 'B' && db.get('accounts', d)?.tipo === 'bens')) falha('A conta ' + c.name + ' só recebe dinheiro. Escolhe outra.'); return c.id;
+    const d = dinheiro(db).get(c.id); if (d && (!tipo || db.get('accounts', d)?.tipo !== MOVIMENTOS[tipo]?.tipo)) falha('A conta ' + c.name + ' só recebe dinheiro. Escolhe outra.'); return c.id;
   };
   /* Bem que nasce de uma compra. O custo fica no movimento. */
   const bemComprado = (db, a, base) => {
@@ -565,7 +552,7 @@
         const as = db.get('assets', velho.asset); if (m.date < as.date || (as.ev || []).some(e => e.date > m.date)) falha('A data é anterior à última alteração deste bem.');
         return db.put('moves', m); }
       if (type === 'I') { m.entity = db.ver('entities', a.entity, 'Entidade').id; m.account = db.ver('accounts', a.account, 'Conta').id; m.recebe = !!a.recebe; m.paid = m.date; m.desc ||= m.recebe ? 'Reembolso de IVA' : 'Pagamento de IVA'; return db.put('moves', m); }
-      if (!'DRB'.includes(type)) falha('Tipo de movimento inválido.');
+      if (!comConta(type)) falha('Tipo de movimento inválido.');
       m.entity = db.ver('entities', a.entity, 'Entidade').id; m.party = txt(a.party); m.iva = ivaDe(db, a);
       if (type === 'B') {
         const as = db.get('assets', velho.asset), v = vendaBem(db, as.id);
@@ -599,7 +586,7 @@
     },
     reabrir(db, a) {
       if (a.t === 'payroll') { db.ver('payroll', a.id, 'Salário'); const f = { irs: 'irs', ss: 'ss', sep: 'tax' }[a.parte]; return db.put('payroll', f ? { id: a.id, [f + '_paid']: null, [f + '_account']: null, [f + '_imp']: null } : { id: a.id, paid: null, account: null, to: null, imp: null }); }
-      const m = db.ver('moves', a.id, 'Movimento'); if (!'DRB'.includes(m.type)) falha('Este movimento não pode ficar por pagar.');
+      const m = db.ver('moves', a.id, 'Movimento'); if (!comConta(m.type)) falha('Este movimento não pode ficar por pagar.');
       return db.put('moves', { id: m.id, paid: null, account: null, due: m.venc || m.date, imp: null });
     },
     bem(db, a) {
@@ -694,7 +681,7 @@
       return db.put('people', { id: p.id, direitos: { ...p.direitos, [a.ano]: n } });
     },
     feriado(db, a) {
-      if (a.regra) { if (!REGRAS.some(r => r[0] === a.regra)) falha('Feriado desconhecido.'); return db.put('feriados', { id: db.all('feriados').find(x => x.regra === a.regra)?.id, regra: a.regra, off: !!a.off }); }
+      if (a.regra) { if (!Config.FERIADOS.some(r => r[0] === a.regra)) falha('Feriado desconhecido.'); return db.put('feriados', { id: db.all('feriados').find(x => x.regra === a.regra)?.id, regra: a.regra, off: !!a.off }); }
       const v = a.id && db.ver('feriados', a.id, 'Feriado'), date = data(a.date), name = obrig(a.name, 'nome do feriado'); if (v?.regra) falha('Feriado inválido.');
       const ig = listaFeriados(db, date.slice(0, 4)).find(f => !f.off && f.date === date && (f.regra || f.id !== a.id)); if (ig) falha('Esse dia já é feriado: ' + ig.name + '.');
       return db.put('feriados', { id: a.id, date, name, anual: !!a.anual });
@@ -702,7 +689,7 @@
     /* Plano de contas */
     /* Cria ou muda uma conta. Sem código, a app escolhe um livre dentro de 'mae' ou da 'classe' (de 1 a 8, ou D, R e B). Com 'din', a conta é um banco, uma caixa ou parecido. */
     conta(db, a) {
-      const e = db.ver('entities', a.entity, 'Entidade').id, name = obrig(a.name, 'nome da conta'), v = a.id ? db.ver('plano', a.id, 'Conta') : null, cl = a.id ? null : CLASSES.some(c => c[0] === a.classe) ? a.classe : ['D', 'R', 'B'].includes(a.classe) ? classeDe(db, e, a.classe) : null, M = a.mae ? db.ver('plano', a.mae, 'Conta de cima') : cl && !a.code ? raizDe(db, e, cl) : null;
+      const e = db.ver('entities', a.entity, 'Entidade').id, name = obrig(a.name, 'nome da conta'), v = a.id ? db.ver('plano', a.id, 'Conta') : null, cl = a.id ? null : CLASSES[a.classe] || MOVIMENTOS[a.classe]?.classe ? classeDe(a.classe) : null, M = a.mae ? db.ver('plano', a.mae, 'Conta de cima') : cl && !a.code ? raizDe(db, e, cl) : null;
       if (v && v.entity !== e) falha('A conta é de outra entidade.'); if (M && M.entity !== e) falha('A conta de cima é de outra entidade.'); if (M && v && M.id === v.id) falha('Uma conta não pode ficar dentro de si própria.');
       const code = a.code ? codigo(a.code) : v && (!M || maeDe(db, e, v.code)?.id === M.id) ? v.code : codigoLivre(db, e, M || falha('Falta dizer dentro de que conta fica.'), !!a.din);
       if (db.all('plano').some(c => c.entity === e && c.code === code && c.id !== a.id)) falha('Já existe a conta ' + code + '.');
@@ -711,7 +698,7 @@
       const mae = maeDe(db, e, code), geral = code === v?.code || mae?.id === v?.id ? null : abreEspaco(db, mae, code);
       const c = db.put('plano', { id: v?.id, entity: e, code, name, ...(a.off === undefined ? {} : { off: !!a.off }) }), B = dinheiro(db).get(c.id);
       if (a.din) {
-        const era = B && db.get('accounts', B).tipo, r = OPS.registo(db, { t: 'accounts', row: { ...a.din, id: B, name, entity: e, off: !!a.off } }); if (B && code === v.code) mudaClasse(db, r, era);
+        const era = B && db.get('accounts', B).tipo, r = OPS.registo(db, { t: 'accounts', row: { ...a.din, id: B, name, entity: e, off: !!a.off } }); if (B) mudaClasse(db, r, era);
         if (r.tipo === 'divida') { if (!emUso(db).has(c.id) && eFolha(db, c)) db.del('plano', c.id); }
         else if (!B) { if (emUso(db).has(c.id)) falha('Esta conta já tem movimentos.'); db.put('mapa', { entity: e, key: 'din:' + r.id, conta: c.id, rever: false }); }
       } else if (B) db.put('accounts', { id: B, name, ...(a.off === undefined ? {} : { off: !!a.off }) });
@@ -756,13 +743,13 @@
       const e = db.ver('entities', a.entity, 'Entidade').id, L = a.contas, feitas = new Map(), B = () => dinheiro(db), igual = (x, y) => semAcento(txt(x)) === semAcento(txt(y));
       if (!Array.isArray(L) || !L.length) falha('Não há contas para criar.'); if (L.length > 2000) falha('Demasiadas contas: no máximo 2000 de cada vez.');
       let n = 0, existiam = 0; const P = () => planoDe(db, e), eDin = t => t in TIPOS_CONTA && t !== 'divida';
-      const classe = t => /^[1-8]$/.test(t) ? t : classeDe(db, e, t);
-      const raiz = t => (t === 'B' && snc(db, e) && P().find(p => p.code === '43')) || raizDe(db, e, classe(t)); /* no plano pessoal, 43 é Informática */
+      const classe = t => classeDe(t);
+      const raiz = t => (t === 'B' && P().find(p => p.code === String(plano(db, e).bensCsv))) || raizDe(db, e, classe(t));
       const erro = (x, m) => falha('Linha ' + (x.linha || L.indexOf(x) + 1) + ': ' + m);
       const acha = (x, nome) => { const b = B(), C = P().filter(c => c.code[0] === classe(x.tipo) && !b.has(c.id)); return C.find(c => c.code === txt(nome)) || C.find(c => igual(c.name, nome)); };
       const cria = (x, abertas) => {
         if (feitas.has(x)) return feitas.get(x); if (abertas.includes(x)) erro(x, 'esta conta fica dentro de si própria.');
-        if (!eDin(x.tipo) && !/^([DRB]|[1-8])$/.test(x.tipo)) erro(x, 'falta o tipo.'); const name = txt(x.name) || erro(x, 'falta o nome.'), din = eDin(x.tipo); let mae = null;
+        if (!eDin(x.tipo) && !comConta(x.tipo) && !CLASSES[x.tipo]) erro(x, 'falta o tipo.'); const name = txt(x.name) || erro(x, 'falta o nome.'), din = eDin(x.tipo); let mae = null;
         if (x.dentro) {
           const q = L.find(y => y !== x && classe(y.tipo) === classe(x.tipo) && !eDin(y.tipo) && (igual(y.name, x.dentro) || (y.code && y.code === txt(x.dentro))));
           mae = q ? cria(q, [...abertas, x]) : acha(x, x.dentro) || OPS.conta(db, { entity: e, name: txt(x.dentro), mae: raiz(x.tipo).id }); mae = db.get('plano', mae.id);
@@ -785,17 +772,17 @@
         case 'entities': {
           const v = id ? db.get('entities', id) : null, igual = db.all('entities').find(x => x.id !== id && semAcento(x.name) === semAcento(name)); if (igual) falha('Já existe uma entidade com esse nome.');
           if (v) { if (v.iva && !r.iva && db.all('moves').some(m => m.entity === id && m.iva)) falha('Já há movimentos com IVA nesta entidade.'); return db.put('entities', { id, name, iva: !!r.iva, numeros: r.numeros === undefined ? !!v.numeros : !!r.numeros }); }
-          const tipo = ['snc', 'pessoal'].includes(r.tipo) ? r.tipo : falha('Falta dizer se é uma empresa ou pessoal.'), n = db.put('entities', { name, tipo, iva: tipo === 'snc', numeros: tipo === 'snc', v: VERSAO, ...(r.plano === 'nada' ? { medida: true } : {}) });
+          const tipo = Object.hasOwn(PLANOS, r.tipo ?? '') ? r.tipo : falha('Falta dizer se é uma empresa ou pessoal.'), n = db.put('entities', { name, tipo, iva: PLANOS[tipo].iva, numeros: PLANOS[tipo].numeros, v: VERSAO, ...(r.plano === 'nada' ? { medida: true } : {}) });
           if (!n.medida) semear(db, n.id, tipo, r.plano === 'so'); for (const x of db.all('entities')) { completa(db, x.id); arruma(db, x.id); } /* as outras ganham a conta corrente com esta */
           return n; }
         case 'accounts': { const v = id && db.get('accounts', id), e = ent();
-          if (v && v.entity !== e && lancamentos(db).some(x => x.a === 'din:' + id)) falha('Esta conta já tem movimentos, não pode mudar de dono.');
+          if (v && v.entity !== e && lancamentos(db).some(x => (x.m || x.a) === 'din:' + id)) falha('Esta conta já tem movimentos, não pode mudar de dono.');
           const tipo = TIPOS_CONTA[r.tipo] ? r.tipo : v?.tipo || 'dinheiro', alvo = tipo === 'divida' ? db.ver('entities', r.alvo ?? v?.alvo, 'Entidade que deve').id : null; if (alvo === e) falha('Uma entidade não pode dever a si própria.');
           if (v && (tipo === 'divida' || v.entity !== e)) for (const m of db.all('mapa')) if (m.key === 'din:' + id) db.del('mapa', m.id);
           return db.put('accounts', { id, name, entity: e, tipo, alvo, opening: inteiro(r.opening || 0, 'Saldo inicial', -1e13), opening_date: data(r.opening_date), off: !!r.off }); }
         case 'people': { const v = id && db.get('people', id), e = r.entity || null;
           if (v && v.entity !== e && db.all('payroll').some(p => p.person === id)) falha('Esta pessoa já tem salários, não pode mudar de ligação.');
-          return db.put('people', { id, name, entity: e, cargo: r.cargo === 'gerente' ? 'gerente' : 'empregado', pay: r.pay === 'hora' ? 'hora' : 'fixo', rate: r.rate || 0, gross: r.gross || 0, irs: r.irs || 0, sub: r.sub || 0, tss: taxa(r.tss ?? 11), tsse: taxa(r.tsse ?? 23.75), dia: +r.dia > 0 && +r.dia <= 24 ? +r.dia : 8, ferias: +r.ferias >= 0 && +r.ferias <= 366 ? +r.ferias : 22 }); }
+          return db.put('people', { id, name, entity: e, cargo: Config.CARGOS[r.cargo] ? r.cargo : 'empregado', pay: Config.PAGAMENTOS[r.pay] ? r.pay : 'fixo', rate: r.rate || 0, gross: r.gross || 0, irs: r.irs || 0, sub: r.sub || 0, tss: taxa(r.tss ?? PESSOA.tss), tsse: taxa(r.tsse ?? PESSOA.tsse), dia: +r.dia > 0 && +r.dia <= 24 ? +r.dia : PESSOA.dia, ferias: +r.ferias >= 0 && +r.ferias <= 366 ? +r.ferias : PESSOA.ferias }); }
         case 'places': return db.put('places', { id, name });
         default: falha('Tabela inválida.');
       }
@@ -843,7 +830,7 @@
     db.del('entities', id); return { name: E.name };
   }
   /* ---- Importação do Bluecoins ---- */
-  const tipoBlue = s => { s = semAcento(s); return /invest|cript|crypt|poupan|saving/.test(s) ? 'investimento' : /propr/.test(s) ? 'bens' : /receb|receiv|pagar|payable|emprest|loan|hipotec|mortg/.test(s) ? 'pessoa' : /banc|bank|dinheiro|cash|cart|card/.test(s) ? 'dinheiro' : 'pessoa'; };
+  const tipoBlue = s => Config.TIPOS_BLUECOINS.find(([re]) => re.test(semAcento(s)))[1];
   /* Destino proposto para cada conta: pelo tipo que tinha, ou pelo nome se for igual ao de uma entidade. */
   function proporBlue(db, entity, contas, hoje) {
     const velho = eMais(hoje, -60), nomes = db.all('entities').filter(e => e.id !== entity).map(e => [semAcento(e.name), e.id]), ja = new Map(db.all('accounts').filter(c => c.blue).map(c => [c.blue, c]));
@@ -874,7 +861,7 @@
       const mae = txt(c.mae) || nome, g = type + semAcento(mae); if (!grupos.has(g)) grupos.set(g, { type, mae, L: [] }); grupos.get(g).L.push({ k, nome, filha: txt(c.filha) });
     }
     for (const { type, mae, L } of [...grupos.values()].sort((a, b) => semAcento(a.mae) < semAcento(b.mae) ? -1 : 1)) {
-      const cl = type === 'R' ? '7' : '6', B = dinheiro(db), raiz = P().find(c => c.code === cl) || db.put('plano', { entity: e, code: cl, name: nomeBase(db, e, cl), blue: true }), get = id => db.get('plano', id);
+      const cl = classeDe(type), B = dinheiro(db), raiz = raizDe(db, e, cl, { blue: true }), get = id => db.get('plano', id);
       let M = P().find(c => c.code[0] === cl && !B.has(c.id) && igual(c.name, mae)) || get(nova(raiz, mae));
       for (const x of L.sort((a, b) => semAcento(a.filha) < semAcento(b.filha) ? -1 : 1)) {
         let id = M.id; if (L.some(y => y.filha) || !eFolha(db, M)) { const n = x.filha || M.name; id = P().find(c => eFolha(db, c) && igual(c.name, n) && maeDe(db, e, c.code)?.id === M.id)?.id || nova(M, n); }
@@ -977,18 +964,17 @@
     return R;
   }
   /* Modelo para criar contas em Excel: uma linha por conta. */
-  const MODELO = [['Categoria', 'Tipo', 'Nome', 'Dentro de', 'Código', 'Saldo inicial', 'Data do saldo'], ...[['1', 'Banco', 'Conta à ordem', '', '', '1250,00', '01/01/2026'], ['1', 'Dinheiro', 'Carteira', '', '', '40,00', '01/01/2026'], ['1', 'Investimento', 'Poupança', '', '', '', ''], ['2', 'Pessoa', 'Empréstimo a um amigo', '', '', '50,00', '01/01/2026'], ['4', '', 'Bicicletas', '', '', '', ''], ['6', '', 'Animais', '', '', '', ''], ['6', '', 'Veterinário', 'Animais', '', '', ''], ['6', '', 'Ração', 'Animais', '', '', ''], ['7', '', 'Explicações', '', '', '', '']].map(([k, ...l]) => [k + ' - ' + CLASSES.find(c => c[0] === k)[1], ...l])];
+  const MODELO = [Config.MODELO_CSV.titulos, ...Config.MODELO_CSV.exemplos.map(([k, ...l]) => [nomeClasse(k), ...l])];
   /* Categoria escrita no CSV: o número da classe, com ou sem nome, ou só o nome. */
-  const classeCsv = s => { s = semAcento(txt(s)); return s.match(/^([1-8])(?![\da-z])/)?.[1] || CLASSES.find(c => semAcento(c[1]) === s)?.[0] || null; };
-  const TIPO_CSV = [[/^(gasto|despesa|custo)/, 'D'], [/^(rendimento|receita|proveito)/, 'R'], [/^(banco|dinheiro|caixa|cartao|conta)/, 'dinheiro'], [/^(investimento|poupanca)/, 'investimento'], [/^(a receber|pessoa)/, 'pessoa'], [/^(bem|bens)$/, 'B']];
+  const classeCsv = s => { s = semAcento(txt(s)); const n = s.match(/^(\d)(?![\da-z])/)?.[1]; return CLASSES[n] ? n : Object.keys(CLASSES).find(k => semAcento(CLASSES[k].nome) === s) || null; };
   /* Lê o modelo preenchido. Devolve null se a tabela não tiver os títulos do modelo. */
   function lerContas(L, hoje) {
     const T = L.slice(0, 15).map(l => l.map(semAcento)), i = T.findIndex(l => (l.includes('tipo') || l.includes('categoria')) && l.includes('nome')); if (i < 0) return null;
     const col = re => T[i].findIndex(x => re.test(x)), K = { cat: col(/^categoria$/), tipo: col(/^tipo$/), name: col(/^nome$/), dentro: col(/^dentro/), code: col(/^codigo/), saldo: col(/^saldo/), data: col(/^data/) }, R = [];
     L.slice(i + 1).forEach((l, n) => {
       const v = k => txt(l[K[k]]), linha = i + n + 2, mau = m => falha('Linha ' + linha + ': ' + m); if (!l.some(x => txt(x))) return;
-      const cl = v('cat') ? classeCsv(v('cat')) || mau('não conheço a categoria “' + v('cat') + '”. Usa um número de 1 a 8.') : null, t = v('tipo') && (TIPO_CSV.find(([re]) => re.test(semAcento(v('tipo'))))?.[1] || classeCsv(v('tipo')) || mau('não conheço o tipo “' + v('tipo') + '”.'));
-      const tipo = t || { 4: 'B', 6: 'D', 7: 'R' }[cl] || cl || mau(K.cat < 0 ? 'falta o tipo.' : 'falta a categoria.'), dele = { D: '6', R: '7', B: '4', dinheiro: '1', investimento: '1', pessoa: '2' }[tipo] || tipo; if (cl && cl !== dele) mau('o tipo “' + v('tipo') + '” é da categoria ' + dele + '.');
+      const cl = v('cat') ? classeCsv(v('cat')) || mau('não conheço a categoria “' + v('cat') + '”. Usa um número de 1 a 8.') : null, t = v('tipo') && (Config.TIPOS_CSV.find(([re]) => re.test(semAcento(v('tipo'))))?.[1] || classeCsv(v('tipo')) || mau('não conheço o tipo “' + v('tipo') + '”.'));
+      const tipo = t || (cl && Object.keys(MOVIMENTOS).find(k => MOVIMENTOS[k].classe === cl)) || cl || mau(K.cat < 0 ? 'falta o tipo.' : 'falta a categoria.'), dele = classeDe(tipo); if (cl && cl !== dele) mau('o tipo “' + v('tipo') + '” é da categoria ' + dele + '.');
       const din = tipo in TIPOS_CONTA; if (!v('name')) mau('falta o nome.');
       const x = { linha, tipo, name: v('name'), dentro: v('dentro'), code: v('code') }; if (v('saldo') && !din) mau('só os bancos, o dinheiro, os investimentos e as pessoas têm saldo inicial.');
       if (din) { const s = v('saldo') ? valor(v('saldo')) : 0, d = v('data') ? dataPt(v('data')) : hoje.slice(0, 4) + '-01-01'; if (s === null) mau('o saldo inicial não é um valor.'); if (!d) mau('a data do saldo não é válida.'); x.opening = s; x.opening_date = d; }
@@ -1040,8 +1026,8 @@
     const ini = dia(-5, 1);
     [[1, 1845000], [2, 420000], [3, 310000], [4, 15000]].forEach(([id, opening]) => db.put('accounts', { id, opening, opening_date: ini }));
     db.put('people', { id: 1, gross: 220000, irs: 33800 });
-    const ana = db.put('people', { name: 'Marta', entity: 3, cargo: 'gerente', pay: 'fixo', rate: 0, gross: 150000, sub: 0, irs: 15000, tss: 11, tsse: 23.75, dia: 8 }).id;
-    const rui = db.put('people', { name: 'Rui', entity: null, pay: 'hora', rate: 950, gross: 0, sub: 0, irs: 0, tss: 11, tsse: 23.75, dia: 4 }).id;
+    const ana = db.put('people', { name: 'Marta', entity: 3, cargo: 'gerente', pay: 'fixo', rate: 0, gross: 150000, sub: 0, irs: 15000, tss: PESSOA.tss, tsse: PESSOA.tsse, dia: PESSOA.dia }).id;
+    const rui = db.put('people', { name: 'Rui', entity: null, pay: 'hora', rate: 950, gross: 0, sub: 0, irs: 0, tss: PESSOA.tss, tsse: PESSOA.tsse, dia: 4 }).id;
     ex('base', { t: 'places', row: { name: 'Carro' } });
     const D = (k, d, e, c, n, v, iva = 0, party = '') => { const date = dia(k, d); if (date <= hoje) ex('movimento', { type: 'D', date, entity: e, account: c, conta: ct(e, n[0]), desc: n[1], amount: v, iva: iva ? Math.round(v * 23 / 123) : 0, party }); };
     for (let k = -5; k <= 0; k++) {
@@ -1084,6 +1070,6 @@
     return db.dump();
   }
 
-  root.Core = { TABELAS, TIPOS_CONTA, CLASSES, maeBanco, tipoBlue, proporBlue, listaFeriados, feriados, diasFerias, feriasEm, saldoFerias, NATUREZAS, Erro, Repo, lancamentos, recibo, antigo, partesEstado, planoDe, folhasDe, chaves, nomeChave, balancete, extrato, documentos, origem, resolver, rotulo, automatico, dinheiro, contasPara, equivalente, maeDe, codigoLivre, maeDin, classeDe, impostos, migrar, precisaMigrar, tabela, lerExtrato, lerPlano, balanco, resultado, dividas, pendentes, bem, contaBens, executar, lerCsv, propor, valor, lerContas, MODELO, exemplo, demo, fimMes, somaMes };
+  root.Core = { TABELAS, Config, nomeClasse, classeDe, maeBanco, tipoBlue, proporBlue, listaFeriados, feriados, diasFerias, feriasEm, saldoFerias, Erro, Repo, lancamentos, recibo, antigo, partesEstado, planoDe, folhasDe, chaves, nomeChave, balancete, extrato, documentos, origem, resolver, rotulo, automatico, dinheiro, contasPara, equivalente, maeDe, codigoLivre, impostos, migrar, precisaMigrar, tabela, lerExtrato, lerPlano, balanco, resultado, dividas, pendentes, bem, contaBens, executar, lerCsv, propor, valor, lerContas, MODELO, exemplo, demo, fimMes, somaMes };
   if (typeof module !== 'undefined') module.exports = root.Core;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
