@@ -110,7 +110,7 @@ test('uma conta com subcontas, um banco partilhado e uma dívida ficam sempre ar
 test('os números das contas aparecem só onde se quer', () => {
   const { db, ex } = novo(), n = e => C.rotulo(db, db.get('plano', ct(db, 688, e))); ok.deepEqual([1, 2, 3].map(n), ['688 Outros', 'Outros', 'Outros']);
   ex('base', { t: 'entities', row: { id: 2, name: 'Eu', numeros: true } }); ex('base', { t: 'entities', row: { id: 1, name: 'Empresa', iva: true, numeros: false } }); ok.deepEqual([1, 2, 3].map(n), ['Outros', '688 Outros', 'Outros']);
-  const c = (e, t) => C.contasPara(db, e, t).map(x => x.code); ok.ok(c(3, 'D').every(x => x[0] === '6')); ok.ok(c(3, 'R').every(x => x[0] === '7')); ok.deepEqual(c(3, 'B'), ['31', '32', '33', '34', '38']); ok.ok(!c(1, 'B').includes('438')); ok.ok(!c(1, 'D').includes('62'));
+  const c = (e, t) => C.contasPara(db, e, t).map(x => x.code); ok.ok(c(3, 'D').every(x => x[0] === '6')); ok.ok(c(3, 'R').every(x => x[0] === '7')); ok.deepEqual(c(3, 'B'), ['41', '42', '43', '44', '48']); ok.ok(!c(1, 'B').includes('438')); ok.ok(!c(1, 'D').includes('62'));
 });
 test('gerente na 631 e 2311, empregado na 632 e 2312, e o painel mostra a dívida', () => {
   const { db, ex } = novo(), sal = { entity: 1, month: '2026-11', gross: 100000, ss: 11000, irs: 10000, sse: 23750 }, g = ex('base', { t: 'people', row: { name: 'G', entity: 3, cargo: 'gerente' } }).id;
@@ -155,8 +155,8 @@ test('amortização, mudança de dono e venda fecham a zero', () => {
   const id = db.all('assets')[0].id; let b = C.bem(db, db.get('assets', id), '2025-12-31'); ok.equal(b.valor, 1000001 - Math.floor(1000001 / 4));
   ok.equal(C.balanco(db, '2025-12-31')[1].bens, b.valor);
   ex('mover', { id, date: '2026-01-31', owner: 2 }); let B = C.balanco(db, '2026-01-31');
-  ok.equal(B[1].bens, 0); ok.equal(B[2].bens, C.bem(db, db.get('assets', id), '2026-01-31').valor); ok.equal(C.bem(db, db.get('assets', id), '2026-01-31').conta, ct(db, 38, 2)); ok.equal(C.bem(db, db.get('assets', id), '2026-01-30').conta, ct(db, 434));
-  ex('bem', { ...db.get('assets', id), conta: ct(db, 32, 2) }); ok.equal(C.bem(db, db.get('assets', id), '2026-01-31').conta, ct(db, 32, 2)); ok.equal(db.get('assets', id).conta, ct(db, 434)); ok.deepEqual(C.balanco(db, '2026-01-31'), B);
+  ok.equal(B[1].bens, 0); ok.equal(B[2].bens, C.bem(db, db.get('assets', id), '2026-01-31').valor); ok.equal(C.bem(db, db.get('assets', id), '2026-01-31').conta, ct(db, 48, 2)); ok.equal(C.bem(db, db.get('assets', id), '2026-01-30').conta, ct(db, 434));
+  ex('bem', { ...db.get('assets', id), conta: ct(db, 42, 2) }); ok.equal(C.bem(db, db.get('assets', id), '2026-01-31').conta, ct(db, 42, 2)); ok.equal(db.get('assets', id).conta, ct(db, 434)); ok.deepEqual(C.balanco(db, '2026-01-31'), B);
   ex('vender', { id, date: '2026-06-30', amount: 700000, account: 3 }); B = C.balanco(db, '2026-12-30');
   ok.equal(B[2].bens, 0); ok.ok(C.dividas(db, B).some(d => d.de === 3 && d.a === 2 && d.valor === 700000)); equilibrado(db);
   ok.throws(() => ex('mover', { id, date: '2026-07-01', owner: 1 }), /vendido/);
@@ -190,7 +190,7 @@ test('transferências com a conta de bens passam a compra e venda de um bem', ()
   ex('tornarBem', { id: c.id, life: 0 }); ok.equal(C.rotulo(db, db.get('plano', db.all('assets')[0].conta)), 'Ativos'); const a = db.all('assets')[0], m = db.get('moves', c.id);
   ok.deepEqual([a.name, a.owner, a.date, m.type, m.entity, m.account, m.paid, m.to, m.imp], ['Tapete', 2, '2026-03-01', 'B', 2, 2, '2026-03-01', null, 'blue:1']); ok.equal(C.bem(db, a, '2026-10-01').valor, 10000);
   ok.deepEqual(tot(), antes); ok.equal(res(), r0); ok.deepEqual(C.dividas(db, C.balanco(db, H)), div); equilibrado(db);
-  const outro = ex('bem', { name: 'Mesa', conta: ct(db, 435), owner: 1, date: '2026-01-01', cost: 100 }), novoB = ex('bem', { name: 'Novo', conta: ct(db, 33, 2), owner: 2, date: '2026-12-01', cost: 0 });
+  const outro = ex('bem', { name: 'Mesa', conta: ct(db, 435), owner: 1, date: '2026-01-01', cost: 100 }), novoB = ex('bem', { name: 'Novo', conta: ct(db, 43, 2), owner: 2, date: '2026-12-01', cost: 0 });
   ok.throws(() => ex('tornarVenda', { id: v.id, asset: outro.id }), /outra entidade/); ok.throws(() => ex('tornarVenda', { id: v.id, asset: novoB.id }), /anterior/);
   /* a perda de 60 € aparece, e os bens deixam de ter o resto do tapete */
   ex('tornarVenda', { id: v.id, asset: a.id }); ok.equal(res(), r0 - 6000); ok.deepEqual(tot(), [antes[0], antes[1] - 6000, antes[2] - 6000]); ok.equal(C.bem(db, a, H).valor, 0); equilibrado(db);
@@ -251,7 +251,7 @@ test('entidade sem contas: só nasce o que um registo precisa, e nunca se confun
 test('contas a partir do modelo CSV: bancos com saldo, gastos dentro de outros, sem repetir', () => {
   const { db, ex } = novo(), le = t => C.lerContas(C.tabela(t), '2026-12-30'), cab = 'Tipo;Nome;Dentro de;Código;Saldo inicial;Data do saldo\n', M = C.lerContas(C.tabela('\ufeff' + C.MODELO.map(l => l.join(';')).join('\r\n')), '2026-12-30');
   ok.equal(M.length, C.MODELO.length - 1); ok.deepEqual(ex('contasCsv', { entity: 3, contas: M }), { n: M.length, existiam: 0 }); ok.deepEqual(ex('contasCsv', { entity: 3, contas: M }), { n: 0, existiam: M.length });
-  const P = n => db.all('plano').find(c => c.entity === 3 && c.name === n); ok.equal(C.maeDe(db, 3, P('Veterinário').code).name, 'Animais'); ok.equal(P('Animais').code[0], '6'); ok.equal(P('Explicações').code[0], '7'); ok.equal(P('Bicicletas').code[0], '3');
+  const P = n => db.all('plano').find(c => c.entity === 3 && c.name === n); ok.equal(C.maeDe(db, 3, P('Veterinário').code).name, 'Animais'); ok.equal(P('Animais').code[0], '6'); ok.equal(P('Explicações').code[0], '7'); ok.equal(C.maeDe(db, 3, P('Bicicletas').code).code, '4');
   const B = C.balanco(db, '2026-12-30')[3]; ok.equal(B.din, 129000); equilibrado(db); ok.ok(C.contasPara(db, 3, 'D').some(c => c.name === 'Ração'));
   /* a conta de cima pode vir depois, ou nem vir; e uma com movimentos abre espaço sem os perder */
   ex('movimento', { type: 'D', date: '2026-12-01', entity: 3, account: 3, conta: ct(db, 621, 3), desc: 'x', amount: 500 });
@@ -264,6 +264,10 @@ test('contas a partir do modelo CSV: bancos com saldo, gastos dentro de outros, 
 test('a versão 6 diz que plano tem cada entidade, sem mudar mais nada', () => {
   const { db } = novo(), d = db.dump(); for (const e of d.entities) { delete e.tipo; e.v = 5; } const a = structuredClone(d), x = new C.Repo(d); ok.ok(C.precisaMigrar(x)); x.transacao(() => C.migrar(x)); const b = x.dump();
   ok.deepEqual(b.entities.map(e => e.tipo), ['snc', 'pessoal', 'pessoal']); delete a.entities; delete b.entities; ok.deepEqual(b, a);
+});
+test('uma entidade nova tem as oito classes do SNC, seja empresa ou pessoal', () => {
+  const { db, ex } = novo(), cl = e => C.planoDe(db, e).filter(c => c.code.length === 1).map(c => c.code + c.name).join();
+  for (const tipo of ['snc', 'pessoal']) for (const plano of ['base', 'so']) { const e = ex('base', { t: 'entities', row: { name: tipo + plano, tipo, plano } }).id; ok.equal(cl(e), cl(1)); ok.equal(cl(e).split(',').filter(x => /^\d/.test(x)).length, 8); }
 });
 test('uma operação que falha não deixa nada a meio', () => {
   const { db, ex } = novo(), antes = JSON.stringify(db.dump());
