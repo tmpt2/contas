@@ -34,13 +34,13 @@ test('importa com saldos iguais, tipos de conta e dívida entre entidades', () =
   const conta = n => db.get('plano', db.all('moves').find(m => m.cat === n).conta).name; ok.equal(conta('Carro: Combustível'), 'Combustível'); ok.equal(conta('Trabalho: Salário'), 'Salário'); ok.equal(conta('Transportes'), 'Transportes'); const de = n => C.maeDe(db, 2, db.all('plano').find(c => c.entity === 2 && c.name === n).code).name; ok.equal(de('Combustível'), 'Carro'); ok.equal(de('Salário'), 'Trabalho'); ok.equal(de('Transportes'), 'Gastos'); ok.equal(db.all('categories').length, 0);
   const D = C.resultado(db, '2026-12-01', '2026-12-31', 2); ok.equal(D.exp, 5726); ok.equal(D.inc, 500);
 });
-test('numa app vazia, as contas ficam com o desenho do Bluecoins, mesmo com muitas categorias', () => {
-  const db = new C.Repo({}), ex = (o, a) => C.executar(db, o, a).r, e = ex('base', { t: 'entities', row: { name: 'Casa', tipo: 'pessoal', plano: 'so' } }).id, cats = [], movs = []; let id = 0;
+test('numa app vazia, as contas ficam com o desenho do Bluecoins, mesmo com muitas categorias', () => { for (const plano of ['so', 'nada']) {
+  const db = new C.Repo({}), ex = (o, a) => C.executar(db, o, a).r, e = ex('base', { t: 'entities', row: { name: 'Casa', tipo: 'pessoal', plano } }).id, cats = [], movs = []; let id = 0;
   for (let i = 1; i <= 60; i++) for (const filha of ['', 'Um', 'Dois', 'Três'].slice(0, i % 2 ? 1 : 4)) { const mae = 'Grupo ' + i; cats.push({ id: ++id, type: i % 5 ? 'D' : 'R', nome: filha ? mae + ': ' + filha : mae, mae, filha, ultimo: HOJE }); movs.push({ id, t: i % 5 ? 'D' : 'R', d: '2026-05-01', v: 100 + id, conta: 1, desc: 'x', cat: id }); }
   const a = { entity: e, contas: [{ blue: 1, nome: 'Banco', tipo: 'Banco', dest: 'dinheiro', ini: 0, primeiro: '2026-01-01' }], cats, movs }; ok.equal(ex('bluecoins', a).n, movs.length); equilibrado(db); ok.equal(ex('bluecoins', a).n, 0);
   const F = new Set(C.folhasDe(C.planoDe(db, e)).map(c => c.id)); for (const m of db.all('moves')) { const k = cats[+m.imp.slice(5) - 1], c = db.get('plano', m.conta), mae = C.maeDe(db, e, c.code); ok.ok(F.has(c.id)); ok.equal(c.name, k.filha || k.mae); ok.equal(mae.name, +k.mae.slice(6) % 2 ? (k.type === 'D' ? 'Gastos' : 'Rendimentos') : k.mae); }
   ex('desfazerBluecoins'); ok.ok(!db.all('plano').some(c => /Grupo|Um/.test(c.name))); equilibrado(db);
-});
+} });
 test('uma categoria de cima que ganha uma filha noutro backup mantém os movimentos', () => {
   const db = new C.Repo({}), ex = (o, a) => C.executar(db, o, a).r, e = ex('base', { t: 'entities', row: { name: 'Casa', tipo: 'pessoal' } }).id, c = { entity: e, contas: [{ blue: 1, nome: 'Banco', tipo: 'Banco', dest: 'dinheiro', ini: 0, primeiro: '2026-01-01' }] }, k1 = { id: 1, type: 'D', nome: 'Cão', mae: 'Cão' }, m = (id, cat) => ({ id, t: 'D', d: '2026-05-01', v: 100, conta: 1, desc: 'x', cat });
   ex('bluecoins', { ...c, cats: [k1], movs: [m(1, 1)] }); ex('bluecoins', { ...c, cats: [k1, { id: 2, type: 'D', nome: 'Cão: Ração', mae: 'Cão', filha: 'Ração' }], movs: [m(1, 1), m(2, 2), m(3, 1)] });

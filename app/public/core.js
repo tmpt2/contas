@@ -337,25 +337,48 @@
     for (const c of D()) { const p = db.get('plano', liga(c.id).conta); if (!!p.off !== !!c.off) db.put('plano', { id: p.id, off: !!c.off }); }
   }
   const arruma = (db, e) => { marcar(db, e); proprias(db, e); };
+  /* ---- Entidades sem contas de origem ('medida') ----
+     O plano é só o que a pessoa cria. Uma conta automática nasce quando um registo precisa dela. Procura-se pelo nome e nunca pelo código, que aqui pode ser de outra coisa. */
+  const medida = (db, e) => !!db.get('entities', e)?.medida;
+  const classeDe = (db, e, t) => t in TIPOS_CONTA ? maeDin(db, e, t, '')[0] : t === 'D' ? '6' : t === 'R' ? '7' : planoDe(db, e).some(c => c.code[0] === '4') || (snc(db, e) && !planoDe(db, e).some(c => c.code[0] === '3')) ? '4' : '3';
+  const raizDe = (db, e, cl) => planoDe(db, e).find(p => p.code === cl) || db.put('plano', { entity: e, code: cl, name: nomeBase(db, e, cl) });
+  function aMedida(db, e, code, name = nomeBase(db, e, code)) {
+    const B = dinheiro(db), P = planoDe(db, e), L = P.filter(c => c.code[0] === code[0] && !B.has(c.id) && semAcento(c.name) === semAcento(name)), x = L.find(c => eFolha(db, c)); if (x) return x;
+    if (L[0]) return db.put('plano', { entity: e, code: codigoLivre(db, e, L[0], true), name: name + ' (geral)' });
+    const raiz = raizDe(db, e, code[0]), livre = !planoDe(db, e).some(c => c.code.startsWith(code)) && maeDe(db, e, code)?.id === raiz.id, c = livre ? code : codigoLivre(db, e, raiz, true); abreEspaco(db, raiz, c);
+    return db.put('plano', { entity: e, code: c, name });
+  }
+  const contaFixa = (db, e, code, name) => medida(db, e) ? aMedida(db, e, code, name) : garante(db, e, code, name);
+  function automaticas(db, e) {
+    const U = new Set(), L = lancamentos(db).filter(x => x.e === e), ano = L.reduce((m, x) => x.d > m ? x.d : m, '').slice(0, 4);
+    for (const x of L) { if (!x.p) U.add(x.m || x.a); if (deResultado(x.a) && x.d.slice(0, 4) < ano) U.add('transitados'); } return U;
+  }
+  function soUsadas(db) {
+    for (const { id: e, tipo, medida: m } of db.all('entities')) {
+      if (!m) continue; const M = new Set(db.all('mapa').filter(x => x.entity === e).map(x => x.key));
+      for (const key of automaticas(db, e)) { const c = FIXAS[tipo][key.startsWith('ic:') ? 'ic' : key]; if (c && !M.has(key)) db.put('mapa', { entity: e, key, conta: aMedida(db, e, String(c)).id, rever: false }); }
+    }
+  }
   /* Todos os lançamentos automáticos têm uma conta. */
   function completa(db, e) {
+    if (medida(db, e)) return;
     const M = new Set(db.all('mapa').filter(m => m.entity === e && db.get('plano', m.conta)).map(m => m.key));
     for (const [k, c] of Object.entries(FIXAS[snc(db, e) ? 'snc' : 'pessoal'])) if (!k.startsWith('bens')) for (const key of k === 'ic' ? db.all('entities').filter(x => x.id !== e).map(x => 'ic:' + x.id) : [k])
       if (!M.has(key)) db.put('mapa', { id: db.all('mapa').find(m => m.entity === e && m.key === key)?.id, entity: e, key, conta: garante(db, e, String(c)).id, rever: false });
   }
   /* Contas que fazem sentido numa despesa (D), num rendimento (R) ou num bem (B): as dessa classe e as que já se usaram para isso. */
   function contasPara(db, e, tipo, todas) {
-    const P = planoDe(db, e), B = dinheiro(db), am = db.all('mapa').find(m => m.entity === e && m.key === 'amort')?.conta, cl = tipo === 'D' ? '6' : tipo === 'R' ? '7' : P.some(c => c.code[0] === '4') ? '4' : '3';
+    const P = planoDe(db, e), B = dinheiro(db), am = db.all('mapa').find(m => m.entity === e && m.key === 'amort')?.conta, cl = classeDe(db, e, tipo);
     const usadas = new Set(tipo === 'B' ? db.all('assets').flatMap(a => [a, ...a.ev || []]).map(x => x.conta) : db.all('moves').filter(m => m.type === tipo).map(m => m.conta));
-    const X = FIXAS[snc(db, e) ? 'snc' : 'pessoal'], soApp = new Set(['exp:amort', 'exp:bens', 'inc:bens'].map(k => String(X[k]))); /* só a app lança aqui */
+    const X = FIXAS[snc(db, e) ? 'snc' : 'pessoal'], chs = ['exp:amort', 'exp:bens', 'inc:bens'], soApp = new Set(medida(db, e) ? db.all('mapa').filter(m => m.entity === e && chs.includes(m.key)).map(m => db.get('plano', m.conta)?.code) : chs.map(k => String(X[k]))); /* só a app lança aqui */
     return folhasDe(P).filter(c => { if (c.off && !todas) return false; const d = B.get(c.id); if (d) return tipo === 'B' && db.get('accounts', d)?.tipo === 'bens'; return usadas.has(c.id) || (c.code[0] === cl && !soApp.has(c.code) && !(tipo === 'B' && (c.id === am || /acumulad/i.test(c.name)))); });
   }
   /* A conta com o mesmo nome no plano de outra entidade. */
   const equivalente = (db, e, id, tipo) => { const n = db.get('plano', id)?.name; return (n && contasPara(db, e, tipo).find(c => semAcento(c.name) === semAcento(n))) || null; };
-  const contaBem = (db, e, id) => { const L = contasPara(db, e, 'B', true), f = db.all('mapa').find(m => m.entity === e && m.key === 'bens')?.conta; return (equivalente(db, e, id, 'B') || L.find(c => c.id === f) || L.find(c => /^outros/i.test(c.name)) || L[0] || garante(db, e, snc(db, e) ? '437' : '38')).id; };
+  const contaBem = (db, e, id) => { const L = contasPara(db, e, 'B', true), f = db.all('mapa').find(m => m.entity === e && m.key === 'bens')?.conta; return (equivalente(db, e, id, 'B') || L.find(c => c.id === f) || L.find(c => /^outros/i.test(c.name)) || L[0] || contaFixa(db, e, snc(db, e) ? '437' : '38')).id; };
   /* Onde fica o que ainda não se sabe o que é. */
-  const semConta = (db, e, tipo) => contasPara(db, e, tipo, true).find(c => /por classificar/i.test(c.name)) || maisPerto(db, e)(tipo === 'R' ? '788' : snc(db, e) ? '688' : '682');
-  const semContaOuNova = (db, e, tipo) => (semConta(db, e, tipo) || garante(db, e, tipo === 'R' ? '788' : snc(db, e) ? '688' : '682', 'Por classificar')).id;
+  const semConta = (db, e, tipo) => contasPara(db, e, tipo, true).find(c => /por classificar/i.test(c.name)) || (medida(db, e) ? null : maisPerto(db, e)(tipo === 'R' ? '788' : snc(db, e) ? '688' : '682'));
+  const semContaOuNova = (db, e, tipo) => (semConta(db, e, tipo) || contaFixa(db, e, tipo === 'R' ? '788' : snc(db, e) ? '688' : '682', 'Por classificar')).id;
   /* Lançamentos automáticos que se podem levar para outra conta. */
   function chaves(db, e) {
     const usadas = new Set(lancamentos(db).filter(x => x.e === e).flatMap(x => [x.a, x.m])), se = (...k) => k.filter(x => usadas.has(x)), E = db.get('entities', e);
@@ -659,7 +682,7 @@
     /* Plano de contas */
     /* Cria ou muda uma conta. Sem código, a app escolhe um livre dentro de 'mae'. Com 'din', a conta é um banco, uma caixa ou parecido. */
     conta(db, a) {
-      const e = db.ver('entities', a.entity, 'Entidade').id, name = obrig(a.name, 'nome da conta'), v = a.id ? db.ver('plano', a.id, 'Conta') : null, M = a.mae ? db.ver('plano', a.mae, 'Conta de cima') : null;
+      const e = db.ver('entities', a.entity, 'Entidade').id, name = obrig(a.name, 'nome da conta'), v = a.id ? db.ver('plano', a.id, 'Conta') : null, M = a.mae ? db.ver('plano', a.mae, 'Conta de cima') : !a.id && !a.code && ['D', 'R', 'B'].includes(a.classe) ? raizDe(db, e, classeDe(db, e, a.classe)) : null;
       if (v && v.entity !== e) falha('A conta é de outra entidade.'); if (M && M.entity !== e) falha('A conta de cima é de outra entidade.'); if (M && v && M.id === v.id) falha('Uma conta não pode ficar dentro de si própria.');
       const code = a.code ? codigo(a.code) : v && (!M || maeDe(db, e, v.code)?.id === M.id) ? v.code : codigoLivre(db, e, M || falha('Falta dizer dentro de que conta fica.'), !!a.din);
       if (db.all('plano').some(c => c.entity === e && c.code === code && c.id !== a.id)) falha('Já existe a conta ' + code + '.');
@@ -703,6 +726,7 @@
         troca(db, id => para.get(id) || id); for (const m of db.all('mapa')) if (!db.get('plano', m.conta)) db.del('mapa', m.id); /* só restos das categorias antigas */
       }
       for (const c of velhas) if ((usadas.has(c.id) || B.has(c.id)) && db.get('plano', c.id) && !eFolha(db, db.get('plano', c.id))) mudou.push(c); /* ganhou subcontas */
+      if (medida(db, e) && snc(db, e)) { db.put('entities', { id: e, medida: false }); completa(db, e); } /* com o plano do contabilista, os códigos já dizem o que é cada conta */
       arruma(db, e); return { n: novas.length, mudou: mudou.length, ficou: ficou.length };
     },
     /* Cria as contas de um modelo CSV (ver lerContas). As que já existem ficam como estão. */
@@ -710,8 +734,8 @@
       const e = db.ver('entities', a.entity, 'Entidade').id, L = a.contas, feitas = new Map(), B = () => dinheiro(db), igual = (x, y) => semAcento(txt(x)) === semAcento(txt(y));
       if (!Array.isArray(L) || !L.length) falha('Não há contas para criar.'); if (L.length > 2000) falha('Demasiadas contas: no máximo 2000 de cada vez.');
       let n = 0, existiam = 0; const P = () => planoDe(db, e), eDin = t => t in TIPOS_CONTA && t !== 'divida';
-      const classe = t => eDin(t) ? maeDin(db, e, t, '')[0] : t === 'D' ? '6' : t === 'R' ? '7' : P().some(c => c.code[0] === '4') ? '4' : '3';
-      const raiz = t => { const c = t === 'B' && classe(t) === '4' ? '43' : classe(t); return P().find(p => p.code === c) || P().find(p => p.code === c[0]) || db.put('plano', { entity: e, code: c[0], name: nomeBase(db, e, c[0]) }); };
+      const classe = t => classeDe(db, e, t);
+      const raiz = t => { const c = t === 'B' && classe(t) === '4' ? '43' : classe(t); return P().find(p => p.code === c) || raizDe(db, e, c[0]); };
       const erro = (x, m) => falha('Linha ' + (x.linha || L.indexOf(x) + 1) + ': ' + m);
       const acha = (x, nome) => { const b = B(), C = P().filter(c => c.code[0] === classe(x.tipo) && !b.has(c.id)); return C.find(c => c.code === txt(nome)) || C.find(c => igual(c.name, nome)); };
       const cria = (x, abertas) => {
@@ -739,8 +763,8 @@
         case 'entities': {
           const v = id ? db.get('entities', id) : null, igual = db.all('entities').find(x => x.id !== id && semAcento(x.name) === semAcento(name)); if (igual) falha('Já existe uma entidade com esse nome.');
           if (v) { if (v.iva && !r.iva && db.all('moves').some(m => m.entity === id && m.iva)) falha('Já há movimentos com IVA nesta entidade.'); return db.put('entities', { id, name, iva: !!r.iva, numeros: r.numeros === undefined ? !!v.numeros : !!r.numeros }); }
-          const tipo = ['snc', 'pessoal'].includes(r.tipo) ? r.tipo : falha('Falta dizer se é uma empresa ou pessoal.'), n = db.put('entities', { name, tipo, iva: tipo === 'snc', numeros: tipo === 'snc', v: VERSAO });
-          semear(db, n.id, tipo, r.plano === 'so'); for (const x of db.all('entities')) { completa(db, x.id); arruma(db, x.id); } /* as outras ganham a conta corrente com esta */
+          const tipo = ['snc', 'pessoal'].includes(r.tipo) ? r.tipo : falha('Falta dizer se é uma empresa ou pessoal.'), n = db.put('entities', { name, tipo, iva: tipo === 'snc', numeros: tipo === 'snc', v: VERSAO, ...(r.plano === 'nada' ? { medida: true } : {}) });
+          if (!n.medida) semear(db, n.id, tipo, r.plano === 'so'); for (const x of db.all('entities')) { completa(db, x.id); arruma(db, x.id); } /* as outras ganham a conta corrente com esta */
           return n; }
         case 'accounts': { const v = id && db.get('accounts', id), e = ent();
           if (v && v.entity !== e && lancamentos(db).some(x => x.a === 'din:' + id)) falha('Esta conta já tem movimentos, não pode mudar de dono.');
@@ -765,7 +789,9 @@
       if (a.t === 'accounts') for (const m of db.all('mapa')) if (m.key === 'din:' + a.id) db.del('mapa', m.id);
       if (a.t === 'plano') {
         const d = dinheiro(db).get(a.id);
-        if (db.all('mapa').some(m => m.conta === a.id && automatico(m.key))) falha('Esta conta recebe lançamentos automáticos. Leva-os primeiro para outra conta.');
+        const U = medida(db, r.entity) && automaticas(db, r.entity);
+        if (db.all('mapa').some(m => m.conta === a.id && automatico(m.key) && !(U && !U.has(m.key)))) falha('Esta conta recebe lançamentos automáticos. Leva-os primeiro para outra conta.');
+        if (U) for (const m of db.all('mapa')) if (m.conta === a.id && automatico(m.key)) db.del('mapa', m.id);
         if (emUso(db).has(a.id)) falha('Esta conta tem movimentos. Podes escondê-la, ou mudar primeiro os movimentos para outra.');
         if (d) OPS.apagar(db, { t: 'accounts', id: d }); for (const m of db.all('mapa')) if (m.conta === a.id) db.del('mapa', m.id);
       }
@@ -862,7 +888,7 @@
   };
   function executar(db, op, args, gravar) {
     if (!Object.hasOwn(OPS, op)) falha('Operação desconhecida.');
-    return db.transacao(() => OPS[op](db, args || {}), gravar);
+    return db.transacao(() => { const r = OPS[op](db, args || {}); soUsadas(db); return r; }, gravar);
   }
 
   /* Leitura de extratos em CSV: descobre o separador, a linha de títulos e as colunas. */
@@ -1034,6 +1060,6 @@
     return db.dump();
   }
 
-  root.Core = { TABELAS, TIPOS_CONTA, tipoBlue, proporBlue, listaFeriados, feriados, diasFerias, feriasEm, saldoFerias, NATUREZAS, Erro, Repo, lancamentos, recibo, antigo, partesEstado, planoDe, folhasDe, chaves, nomeChave, balancete, extrato, documentos, origem, resolver, rotulo, automatico, dinheiro, contasPara, equivalente, maeDe, codigoLivre, maeDin, impostos, migrar, precisaMigrar, tabela, lerExtrato, lerPlano, balanco, resultado, dividas, pendentes, bem, contaBens, executar, lerCsv, propor, valor, lerContas, MODELO, exemplo, demo, fimMes, somaMes };
+  root.Core = { TABELAS, TIPOS_CONTA, tipoBlue, proporBlue, listaFeriados, feriados, diasFerias, feriasEm, saldoFerias, NATUREZAS, Erro, Repo, lancamentos, recibo, antigo, partesEstado, planoDe, folhasDe, chaves, nomeChave, balancete, extrato, documentos, origem, resolver, rotulo, automatico, dinheiro, contasPara, equivalente, maeDe, codigoLivre, maeDin, classeDe, impostos, migrar, precisaMigrar, tabela, lerExtrato, lerPlano, balanco, resultado, dividas, pendentes, bem, contaBens, executar, lerCsv, propor, valor, lerContas, MODELO, exemplo, demo, fimMes, somaMes };
   if (typeof module !== 'undefined') module.exports = root.Core;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
